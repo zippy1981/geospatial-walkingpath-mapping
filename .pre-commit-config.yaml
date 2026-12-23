@@ -1,0 +1,9 @@
+# Local checks that mirror the GitHub workflows. Install once with:
+#   uvx pre-commit install
+# Run on everything with: uvx pre-commit run --all-files
+repos:
+  # Mirrors .github/workflows/markdown-lint.yml (markdownlint-cli with .markdownlint.json).
+  - repo: https://github.com/igorshubovych/markdownlint-cli
+    rev: v0.50.1
+    hooks:
+      - id: markdownlint
