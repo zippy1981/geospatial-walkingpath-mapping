@@ -65,11 +65,13 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python-version: ["3.12", "3.13", "3.14"]
-        include:
-          - os: windows-latest
-            python-version: "3.13"
-          - os: macos-latest
-            python-version: "3.13"
+        # Set the DISABLE_MACOS repository variable to "true" to skip macOS, for example when
+        # GitHub has no macOS runners available. Delete it to test on macOS again.
+        include: >-
+          ${{ fromJSON(vars.DISABLE_MACOS == 'true'
+          && '[{"os": "windows-latest", "python-version": "3.13"}]'
+          || '[{"os": "windows-latest", "python-version": "3.13"},
+          {"os": "macos-latest", "python-version": "3.13"}]') }}
     steps:
       - uses: actions/checkout@v7
         with:
