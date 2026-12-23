@@ -23,6 +23,7 @@ ADRs 0001–0013 were adopted from the sibling
 | [0014](0014-protect-main-with-squash-only-prs.md) | Protect `main` and merge only squashed pull requests | Accepted |
 | [0015](0015-download-photos-from-a-shared-album.md) | Download photos from a Google Photos shared album, and never commit them | Accepted |
 | [0016](0016-photo-editor-architecture.md) | Build the entrance photo editor as resumable stages around a SQLite database | Accepted |
+| [0017](0017-standalone-folium-map.md) | Draw the map as a standalone Folium page | Accepted |
 
 ## Adding a new ADR
 
