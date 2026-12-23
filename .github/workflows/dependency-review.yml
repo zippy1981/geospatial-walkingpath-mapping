@@ -26,3 +26,6 @@ jobs:
         with:
           fail-on-severity: moderate
           comment-summary-in-pr: on-failure
+          # Pillow: crash in ImageMath division of a crafted TIFF. No release fixes it yet, and
+          # we never use ImageMath. Remove this once a fixed Pillow is released.
+          allow-ghsas: GHSA-rr9w-vmjp-9cg9
