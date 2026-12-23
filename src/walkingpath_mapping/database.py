@@ -76,6 +76,20 @@ CREATE TABLE IF NOT EXISTS masks (
     created_at TEXT NOT NULL,
     UNIQUE (photograph_id, mask_type, revision)
 );
+CREATE TABLE IF NOT EXISTS scenes (
+    photograph_id INTEGER PRIMARY KEY REFERENCES photographs (id),
+    settings TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bollard_placements (
+    id INTEGER PRIMARY KEY,
+    photograph_id INTEGER NOT NULL REFERENCES photographs (id),
+    bollard_model TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    scale REAL NOT NULL,
+    rotation REAL NOT NULL,
+    z_order INTEGER NOT NULL
+);
 """
 
 _METADATA_COLUMNS = tuple(field.name for field in fields(PhotoMetadata))
@@ -181,6 +195,51 @@ class Database:
             (photograph_id,),
         ).fetchone()
         return bool(row[0])
+
+    def scene(self, photograph_id: int) -> dict[str, Any] | None:
+        """Return the settings shared by a photograph's bollards, if they were saved."""
+        row = self.connection.execute(
+            "SELECT settings FROM scenes WHERE photograph_id = ?", (photograph_id,)
+        ).fetchone()
+        return dict(json.loads(row["settings"])) if row else None
+
+    def placements(self, photograph_id: int) -> list[dict[str, Any]]:
+        """Return the position of each of a photograph's bollards."""
+        rows = self.connection.execute(
+            """
+            SELECT x, y, scale, rotation, z_order FROM bollard_placements
+            WHERE photograph_id = ? ORDER BY id
+            """,
+            (photograph_id,),
+        )
+        return [dict(row) for row in rows]
+
+    def save_composition(
+        self,
+        photograph_id: int,
+        scene: dict[str, Any],
+        placements: list[dict[str, Any]],
+        bollard_model: str,
+    ) -> None:
+        """Replace a photograph's scene and bollards."""
+        with self.connection:
+            self.connection.execute(
+                "INSERT OR REPLACE INTO scenes VALUES (?, ?)", (photograph_id, json.dumps(scene))
+            )
+            self.connection.execute(
+                "DELETE FROM bollard_placements WHERE photograph_id = ?", (photograph_id,)
+            )
+            self.connection.executemany(
+                """
+                INSERT INTO bollard_placements
+                    (photograph_id, bollard_model, x, y, scale, rotation, z_order)
+                VALUES (:photograph_id, :bollard_model, :x, :y, :scale, :rotation, :z_order)
+                """,
+                [
+                    {**p, "photograph_id": photograph_id, "bollard_model": bollard_model}
+                    for p in placements
+                ],
+            )
 
     @contextmanager
     def processing_run(
