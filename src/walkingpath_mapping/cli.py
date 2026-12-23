@@ -20,10 +20,13 @@ app = App(
     version=__version__,
 )
 
-# Register subcommand groups here, lazily, as "<module>:<attribute>". Because the module
-# is not imported until the command runs, the help text is supplied here:
-#
-#   app.command("walkingpath_mapping.commands.<name>:app", name="<name>", help="...")
+# Register subcommand groups lazily as "<module>:<attribute>". Because the module
+# is not imported until the command runs, the help text is supplied here.
+app.command(
+    "walkingpath_mapping.commands.photos:app",
+    name="photos",
+    help="Fetch the photographs of the entrances.",
+)
 
 
 def main(argv: Sequence[str] | None = None) -> None:

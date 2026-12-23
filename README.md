@@ -8,7 +8,23 @@ A Python app that will take photographs of the entrances to town-owned wooded la
 walking paths, and render improvements to them. It is packaged as one executable,
 **`walkpath`**, built with [Cyclopts](https://cyclopts.readthedocs.io/).
 
-This is the project skeleton. There are no subcommands yet.
+## Getting the photos
+
+The photos live in a Google Photos shared album and are never committed to this repository
+([ADR 0015](docs/adr/0015-download-photos-from-a-shared-album.md)). After the
+[development setup](#development-setup), put the album's link in `.secrets.toml`
+(git-ignored), or set the `DYNACONF_ALBUM_URL` environment variable:
+
+```toml
+album_url = "https://photos.app.goo.gl/..."
+```
+
+Then download the originals into `photos/` (also git-ignored). Run it again to fetch only
+new photos:
+
+```sh
+walkpath photos download
+```
 
 ## Development setup
 
@@ -49,8 +65,11 @@ walkpath --help         # try the CLI
 ```text
 src/walkingpath_mapping/
 ├── cli.py              # root `walkpath` app; registers subcommand groups
+├── config.py           # Dynaconf settings (settings.toml, .secrets.toml, DYNACONF_*)
 ├── errors.py           # expected failures, reported without a traceback
-└── commands/           # one module per subcommand group
+├── google_photos.py    # shared album page parsing and photo downloads
+└── commands/
+    └── photos.py       # `walkpath photos ...`
 tests/                  # pytest suite (coverage gate: 90%)
 docs/adr/               # architecture decision records
 ```
