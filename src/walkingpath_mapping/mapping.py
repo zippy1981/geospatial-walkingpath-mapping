@@ -23,6 +23,10 @@ STATUS_COLORS = {
     Status.FAILED: "red",
 }
 DISCLAIMER = "Proposed visualization. Processed images do not show existing conditions."
+USGS_IMAGERY = (
+    "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer"
+    "/tile/{z}/{y}/{x}"
+)
 THUMBNAIL_SIZE = (240, 240)
 
 
@@ -75,7 +79,18 @@ def build_map(
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
     chart = folium.Map(tiles=None)
-    folium.TileLayer("OpenStreetMap", max_zoom=22, max_native_zoom=19, control=False).add_to(chart)
+    # OpenStreetMap's own tile servers refuse pages opened from disk, which send no Referer.
+    folium.TileLayer(
+        USGS_IMAGERY,
+        name="Aerial photo",
+        attr="USGS The National Map",
+        max_zoom=22,
+        max_native_zoom=16,
+        show=False,
+    ).add_to(chart)
+    folium.TileLayer("CartoDB Voyager", name="Streets", max_zoom=22, max_native_zoom=20).add_to(
+        chart
+    )
     # One shared cluster fans out photographs taken from the same spot.
     cluster = MarkerCluster(control=False).add_to(chart)
     points = []
