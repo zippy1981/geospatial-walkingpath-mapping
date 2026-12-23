@@ -26,6 +26,17 @@ new photos:
 walkpath photos download
 ```
 
+## Indexing the photos
+
+```sh
+walkpath photos index     # read EXIF metadata into work/walkpath.db; originals are never modified
+walkpath photos list      # what was found
+walkpath photos status    # how many photos are at each step
+```
+
+Photos without a usable GPS position are indexed, but won't appear on the map.
+`settings.example.toml` shows the settings you can change; copy it to `settings.toml`.
+
 ## Development setup
 
 You need Python 3.12 or newer (3.13 is the default; see `.python-version`). Always
@@ -67,6 +78,9 @@ src/walkingpath_mapping/
 ├── cli.py              # root `walkpath` app; registers subcommand groups
 ├── config.py           # Dynaconf settings (settings.toml, .secrets.toml, DYNACONF_*)
 ├── errors.py           # expected failures, reported without a traceback
+├── database.py         # SQLite project database
+├── metadata.py         # EXIF metadata, read-only
+├── project.py          # locations of generated files
 ├── google_photos.py    # shared album page parsing and photo downloads
 └── commands/
     └── photos.py       # `walkpath photos ...`

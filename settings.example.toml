@@ -1,0 +1,6 @@
+# Example settings. Copy to settings.toml and uncomment what you want to change.
+# album_url belongs in the git-ignored .secrets.toml instead (ADR 0015).
+
+# photos_dir = "photos"    # original photographs, never modified
+# work_dir = "work"        # database, masks and other reproducible intermediate files
+# output_dir = "output"    # map, previews and GIMP files

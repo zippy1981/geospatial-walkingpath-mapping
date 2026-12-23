@@ -25,7 +25,7 @@ app = App(
 app.command(
     "walkingpath_mapping.commands.photos:app",
     name="photos",
-    help="Fetch the photographs of the entrances.",
+    help="Fetch and index the photographs of the entrances.",
 )
 
 
