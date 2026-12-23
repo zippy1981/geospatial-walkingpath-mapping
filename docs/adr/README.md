@@ -27,6 +27,7 @@ ADRs 0001–0013 were adopted from the sibling
 | [0018](0018-local-models-for-sign-removal.md) | Remove signs with Grounding DINO, SAM 2 and LaMa, run locally | Accepted |
 | [0019](0019-render-a-real-bollard-with-blender.md) | Render a real bollard product to scale with Blender | Accepted |
 | [0020](0020-composite-from-saved-parameters.md) | Rebuild every picture from saved parameters and separate layers | Accepted |
+| [0021](0021-write-gimp-files-with-gimp.md) | Let GIMP 3 itself write the layered files | Accepted |
 
 ## Adding a new ADR
 

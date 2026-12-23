@@ -10,6 +10,7 @@ from walkingpath_mapping.blender import render_bollards
 from walkingpath_mapping.bollards import Light, configured_model, render_job
 from walkingpath_mapping.camera import EYE_HEIGHT, Camera
 from walkingpath_mapping.composition import (
+    Layer,
     Placement,
     background,
     bollard_layers,
@@ -57,11 +58,11 @@ def preview_path(photo: Photograph) -> Path:
     return output_dir() / "previews" / f"{photo.stem}.jpg"
 
 
-def render_photo(database: Database, photo: Photograph) -> Path:
-    """Draw a photograph's finished picture."""
+def photo_layers(database: Database, photo: Photograph) -> list[Layer]:
+    """Render a photograph's saved bollards as layers."""
     settings = get_settings()
     files = photo_files(photo, work_dir())
-    layers = bollard_layers(
+    return bollard_layers(
         photo,
         files,
         load_scene(database, photo, files),
@@ -70,8 +71,14 @@ def render_photo(database: Database, photo: Photograph) -> Path:
         render_cache(),
         settings.get("blender"),
     )
+
+
+def render_photo(database: Database, photo: Photograph) -> Path:
+    """Draw a photograph's finished picture."""
+    files = photo_files(photo, work_dir())
     destination = preview_path(photo)
-    save_preview(flatten(background(photo, files), layers), destination)
+    picture = flatten(background(photo, files), photo_layers(database, photo))
+    save_preview(picture, destination)
     return destination
 
 

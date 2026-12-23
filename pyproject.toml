@@ -83,8 +83,8 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
-# Runs inside Blender, in another process.
-omit = ["*/blender_scene.py"]
+# These run inside Blender and GIMP, in other processes.
+omit = ["*/blender_scene.py", "*/gimp_script.py"]
 source = ["walkingpath_mapping"]
 
 [tool.coverage.paths]
@@ -131,6 +131,6 @@ ignore_missing_imports = true
 
 # Optional extras, which aren't installed where mypy runs.
 [[tool.mypy.overrides]]
-module = ["bpy.*", "huggingface_hub.*", "onnxruntime.*", "torch.*", "transformers.*"]
+module = ["bpy.*", "gi.*", "huggingface_hub.*", "onnxruntime.*", "torch.*", "transformers.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
