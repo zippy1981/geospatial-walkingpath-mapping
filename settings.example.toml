@@ -8,5 +8,14 @@
 # Where to run the sign detection models: "cpu", or "cuda" for an NVIDIA GPU.
 # device = "cpu"
 
+# Blender's program file, if you don't use the "render" extra.
+# blender = "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"
+
 # Where the map links to the review app.
 # review_url = "http://localhost:8501"
+
+# Change the bollard. The defaults are the TrafficGuard RP3504; lengths are in meters.
+# [bollard]
+# name = "TrafficGuard RP3506"
+# diameter = 0.168275
+# height = 0.9144

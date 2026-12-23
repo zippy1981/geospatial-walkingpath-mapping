@@ -28,6 +28,11 @@ app.command(
     help="Fetch and index the photographs of the entrances.",
 )
 app.command(
+    "walkingpath_mapping.commands.bollards:app",
+    name="bollards",
+    help="Add removable bollards to the photographs.",
+)
+app.command(
     "walkingpath_mapping.commands.signs:app",
     name="signs",
     help="Remove regulatory signs from the photographs.",

@@ -36,6 +36,10 @@ ai = [
     "torchvision>=0.25",
     "transformers>=5.0",
 ]
+# Rendering bollards without a separate Blender installation (ADR 0019).
+render = [
+    "bpy>=5.0,<6; python_version == '3.13'",
+]
 
 [project.scripts]
 walkpath = "walkingpath_mapping.cli:main"
@@ -79,6 +83,8 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
+# Runs inside Blender, in another process.
+omit = ["*/blender_scene.py"]
 source = ["walkingpath_mapping"]
 
 [tool.coverage.paths]
@@ -125,6 +131,6 @@ ignore_missing_imports = true
 
 # Optional extras, which aren't installed where mypy runs.
 [[tool.mypy.overrides]]
-module = ["huggingface_hub.*", "onnxruntime.*", "torch.*", "transformers.*"]
+module = ["bpy.*", "huggingface_hub.*", "onnxruntime.*", "torch.*", "transformers.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
