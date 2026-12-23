@@ -45,7 +45,12 @@ mypy-extensions==1.2.0
     #   librt
     #   mypy
 numpy==2.5.5
-    # via folium
+    # via
+    #   geospatial-walkingpath-mapping (pyproject.toml)
+    #   folium
+    #   opencv-python-headless
+opencv-python-headless==5.1.0.95
+    # via geospatial-walkingpath-mapping (pyproject.toml)
 packaging==26.4
     # via pytest
 pathspec==1.1.1

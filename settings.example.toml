@@ -5,5 +5,8 @@
 # work_dir = "work"        # database, masks and other reproducible intermediate files
 # output_dir = "output"    # map, previews and GIMP files
 
+# Where to run the sign detection models: "cpu", or "cuda" for an NVIDIA GPU.
+# device = "cpu"
+
 # Where the map links to the review app.
 # review_url = "http://localhost:8501"

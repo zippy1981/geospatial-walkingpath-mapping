@@ -1,0 +1,175 @@
+"""Remove signs from photographs, repeating only the steps whose inputs changed."""
+
+import hashlib
+import json
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+from PIL import Image
+
+from walkingpath_mapping.database import Database, Photograph, Status
+from walkingpath_mapping.detection import (
+    DETECTOR,
+    PROMPT,
+    SEGMENTER,
+    THRESHOLD,
+    SignModels,
+    find_signs,
+    save_detections,
+)
+from walkingpath_mapping.images import Mask, load_mask, open_upright, save_mask
+from walkingpath_mapping.inpainting import LAMA, Fill, inpaint
+
+type Inpainter = Literal["lama", "telea"]
+# Increase when a change to the code should make existing results be redone.
+DETECTION_VERSION = 1
+INPAINTING_VERSION = 1
+
+
+class MaskType(StrEnum):
+    """What a mask covers, from thinnest to thickest (the order they are inpainted in)."""
+
+    HARDWARE = "hardware"
+    POST = "post"
+    FACE = "face"
+
+
+@dataclass(frozen=True)
+class PhotoFiles:
+    """Where a photograph's intermediate files live."""
+
+    directory: Path
+
+    def mask(self, kind: MaskType) -> Path:
+        return self.directory / f"mask-{kind.value}.png"
+
+    @property
+    def detections(self) -> Path:
+        return self.directory / "detections.json"
+
+    @property
+    def inpainted(self) -> Path:
+        return self.directory / "inpainted.png"
+
+    @property
+    def steps(self) -> Path:
+        return self.directory / "steps.json"
+
+    def finished(self, step: str, key: str) -> bool:
+        """Whether a step was already completed with the same inputs."""
+        return self._steps().get(step) == key
+
+    def finish(self, step: str, key: str) -> None:
+        """Record that a step completed with these inputs."""
+        self.steps.write_text(json.dumps(self._steps() | {step: key}, indent=2), encoding="utf-8")
+
+    def _steps(self) -> dict[str, str]:
+        if not self.steps.exists():
+            return {}
+        steps: dict[str, str] = json.loads(self.steps.read_text(encoding="utf-8"))
+        return steps
+
+
+def photo_files(photo: Photograph, work: Path) -> PhotoFiles:
+    """Return the locations of a photograph's intermediate files."""
+    return PhotoFiles(work / "photos" / photo.stem)
+
+
+def _key(*parts: object) -> str:
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def detection_key(photo: Photograph) -> str:
+    """Identify everything the detected masks depend on."""
+    return _key(DETECTION_VERSION, photo.checksum, DETECTOR, SEGMENTER, PROMPT, THRESHOLD)
+
+
+def inpainting_key(photo: Photograph, files: PhotoFiles, inpainter: Inpainter) -> str:
+    """Identify everything the inpainted photograph depends on, including edited masks."""
+    masks = [hashlib.sha256(files.mask(kind).read_bytes()).hexdigest() for kind in MaskType]
+    model = LAMA if inpainter == "lama" else ()
+    return _key(INPAINTING_VERSION, photo.checksum, inpainter, model, masks)
+
+
+def save_image(image: Image.Image, path: Path) -> None:
+    """Save an image completely or not at all."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        partial = Path(directory) / path.name
+        image.save(partial, icc_profile=image.info.get("icc_profile"), compress_level=3)
+        partial.replace(path)
+
+
+def store_mask(
+    database: Database, photo: Photograph, files: PhotoFiles, kind: MaskType, mask: Mask
+) -> None:
+    """Save a mask and record its new revision."""
+    save_mask(mask, files.mask(kind))
+    database.record_mask(photo.id, kind.value, files.mask(kind))
+
+
+def detect_signs(
+    database: Database, photo: Photograph, files: PhotoFiles, models: Callable[[], SignModels]
+) -> None:
+    """Find the signs in a photograph and store a mask for each part of them."""
+    image = open_upright(Path(photo.source_path))
+    detections, faces, posts = find_signs(image, models())
+    files.directory.mkdir(parents=True, exist_ok=True)
+    save_detections(detections, files.detections)
+    store_mask(database, photo, files, MaskType.FACE, faces)
+    store_mask(database, photo, files, MaskType.POST, posts)
+    # Bolts and brackets are too small to detect reliably; this one is painted by hand.
+    store_mask(database, photo, files, MaskType.HARDWARE, np.zeros_like(faces))
+    files.finish("detection", detection_key(photo))
+
+
+def inpaint_signs(photo: Photograph, files: PhotoFiles, fill: Fill, inpainter: Inpainter) -> None:
+    """Fill the masked parts of a photograph."""
+    image = open_upright(Path(photo.source_path))
+    key = inpainting_key(photo, files, inpainter)
+    masks = [load_mask(files.mask(kind)) for kind in MaskType]
+    result = Image.fromarray(inpaint(np.asarray(image), masks, fill))
+    result.info = image.info
+    save_image(result, files.inpainted)
+    files.finish("inpainting", key)
+
+
+def process_photo(
+    database: Database,
+    photo: Photograph,
+    work: Path,
+    *,
+    models: Callable[[], SignModels],
+    fill: Callable[[], Fill],
+    inpainter: Inpainter = "lama",
+    redetect: bool = False,
+) -> bool:
+    """Run the steps that are out of date; return False if there were none.
+
+    Masks that were corrected by hand are kept unless ``redetect`` is set.
+    """
+    files = photo_files(photo, work)
+    masks_exist = all(files.mask(kind).exists() for kind in MaskType)
+    edited = masks_exist and database.has_edited_masks(photo.id)
+    current = masks_exist and files.finished("detection", detection_key(photo))
+    detect = redetect or not (edited or current)
+    if (
+        not detect
+        and files.inpainted.exists()
+        and files.finished("inpainting", inpainting_key(photo, files, inpainter))
+    ):
+        if photo.processing_status in (Status.PROCESSING, Status.FAILED):
+            database.set_status(photo.id, Status.AWAITING_REVIEW)
+        return False
+    versions = {"detector": DETECTOR, "segmenter": SEGMENTER, "inpainter": inpainter, "lama": LAMA}
+    configuration = {"prompt": PROMPT, "threshold": THRESHOLD, "redetect": redetect}
+    with database.processing_run(photo.id, versions, configuration):
+        if detect:
+            detect_signs(database, photo, files, models)
+        inpaint_signs(photo, files, fill(), inpainter)
+    return True
