@@ -14,6 +14,7 @@ removal, and the pictures must never be mistaken for photographs of existing con
   order. The horizon, camera height, light and shadow strength are saved per photograph.
   Everything is in the database, and any picture can be drawn again from it.
 - Positions are fractions of the photograph's size.
+- The light is matched to how bright the ground is in the photograph, and can be changed.
 - Rows of bollards are spaced evenly on the ground, not in the picture.
 - The picture is a list of named layers. The preview and the GIMP file are both made from
   that list, so they always match.

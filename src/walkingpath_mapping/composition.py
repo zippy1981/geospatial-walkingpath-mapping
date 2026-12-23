@@ -22,6 +22,8 @@ from walkingpath_mapping.images import load_mask, open_upright
 from walkingpath_mapping.signs import MaskType, PhotoFiles
 
 LABEL = "Proposed visualization"
+AVERAGE_REFLECTANCE = 0.18
+CONTACT_DEPTH = 4
 
 
 @dataclass(frozen=True)
@@ -69,14 +71,32 @@ def photo_camera(photo: Photograph, scene: Scene) -> Camera:
     return Camera(photo.width, photo.height, focal, scene.eye_height, scene.horizon)
 
 
+def matching_light(image: Image.Image) -> Light:
+    """Return light about as strong as in the photograph.
+
+    Assumes that the lower half of the picture is ground of average reflectance, the way a
+    camera's light meter does.
+    """
+    ground = image.crop((0, image.height // 2, image.width, image.height)).resize((64, 64))
+    encoded = np.asarray(ground.convert("RGB"), dtype=np.float64) / 255
+    linear = np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
+    brightness = float((linear @ (0.2126, 0.7152, 0.0722)).mean())
+    sky = round(min(max(brightness / AVERAGE_REFLECTANCE, 0.15), 1.0), 3)
+    return Light(sky=sky, sun=round(sky * 0.6, 3))
+
+
 def default_scene(photo: Photograph, files: PhotoFiles, eye_height: float = EYE_HEIGHT) -> Scene:
-    """Return a scene with the horizon estimated from the photograph's sign, if it has one."""
+    """Return a scene that matches the photograph's light and perspective.
+
+    The horizon is estimated from the photograph's sign, if it has one.
+    """
+    light = matching_light(open_upright(Path(photo.source_path)))
     face, post = files.mask(MaskType.FACE), files.mask(MaskType.POST)
     if not (face.exists() and post.exists()):
-        return Scene(eye_height=eye_height)
+        return Scene(eye_height=eye_height, light=light)
     focal = focal_length(Path(photo.source_path), photo.width, photo.height)
     horizon = estimate_horizon(load_mask(face), load_mask(post), focal, eye_height)
-    return Scene(horizon=round(horizon, 4), eye_height=eye_height)
+    return Scene(horizon=round(horizon, 4), eye_height=eye_height, light=light)
 
 
 def load_scene(database: Database, photo: Photograph, files: PhotoFiles) -> Scene:
@@ -135,6 +155,10 @@ def _load(rendered: RenderedBollard, layer: str) -> tuple[Image.Image, tuple[int
     size = (right - left, bottom - top)
     with Image.open(rendered.files[layer]) as image:
         result = image.convert("RGBA")
+    if layer == "contact_shadow":
+        # Physically right but too faint to see on grass and leaves, so deepen it.
+        deeper = [round(255 * (1 - (1 - v / 255) ** CONTACT_DEPTH)) for v in range(256)]
+        result.putalpha(result.getchannel("A").point(deeper))
     if result.size != size:  # Shadows are rendered smaller.
         result = result.resize(size, Image.Resampling.BICUBIC)
     return result, (left, top)

@@ -13,11 +13,11 @@ from walkingpath_mapping.camera import HORIZON
 from walkingpath_mapping.composition import (
     LABEL,
     Layer,
-    Scene,
     default_scene,
     flatten,
     load_placements,
     load_scene,
+    matching_light,
     photo_camera,
 )
 from walkingpath_mapping.database import Status
@@ -142,5 +142,10 @@ def test_flatten_applies_opacity() -> None:
     assert result.getpixel((10, 20)) == (255, 255, 255)
 
 
-def test_scene_defaults_are_overcast() -> None:
-    assert Scene().light.sun < Scene().light.sky
+def test_light_matches_the_photograph() -> None:
+    def sky(color: tuple[int, int, int]) -> float:
+        return matching_light(Image.new("RGB", (100, 100), color)).sky
+
+    assert sky((118, 118, 118)) == pytest.approx(1, abs=0.02)  # an 18% gray card
+    assert sky((75, 75, 75)) == pytest.approx(0.39, abs=0.03)
+    assert sky((0, 0, 0)) == 0.15
