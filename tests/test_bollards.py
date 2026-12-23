@@ -32,7 +32,7 @@ from pathlib import Path
 from PIL import Image
 for job in json.loads(Path(sys.argv[-1]).read_text()):
     for layer, path in job["outputs"].items():
-        left, top, right, bottom = job["regions"]["body" if layer == "body" else "shadow"]
+        left, top, right, bottom = job["regions"][layer]
         Path(path).parent.mkdir(exist_ok=True)
         color = (244, 169, 0, 255) if layer == "body" else (0, 0, 0, 90)
         Image.new("RGBA", (right - left, bottom - top), color).save(path)

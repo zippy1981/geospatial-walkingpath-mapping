@@ -24,7 +24,7 @@ be a real product, look the same in every photograph and have the right size in 
 - **Horizon:** estimated from the removed sign when there is one. "No Motor Vehicles" (R5-3)
   signs are 24 inches square, which gives the distance to the sign.
 - **Layers:** the body, the soft contact shadow and the sun's cast shadow are separate
-  transparent images. Shadows are rendered at a quarter of the resolution.
+  transparent images. Shadows are rendered small and enlarged, because they are soft.
 - Blender runs as a separate process: either the `bpy` package from the `render` extra, or an
   installed Blender named by the `blender` setting. Renders are cached by a hash of
   everything that affects them.

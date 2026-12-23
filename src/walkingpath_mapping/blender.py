@@ -52,10 +52,7 @@ def render_bollards(
         identity = json.dumps([_script_version(), job], sort_keys=True)
         folder = cache / hashlib.sha256(identity.encode()).hexdigest()[:20]
         files = {layer: folder / f"{layer}.png" for layer in LAYERS}
-        regions = {
-            layer: job["regions"]["body" if layer == "body" else "shadow"] for layer in LAYERS
-        }
-        results.append(RenderedBollard(files, regions))
+        results.append(RenderedBollard(files, job["regions"]))
         if not all(file.exists() for file in files.values()):
             missing.append((job, folder))
     if missing:

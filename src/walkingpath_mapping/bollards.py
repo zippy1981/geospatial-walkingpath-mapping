@@ -58,7 +58,7 @@ class Light:
     sky: float = 0.8
     sun: float = 0.3
     sun_elevation: float = 35.0  # degrees above the horizon
-    sun_direction: float = 120.0  # degrees around the scene; 0 shines away from the camera
+    sun_direction: float = 60.0  # degrees around the scene; 0 shines away from the camera
     sun_softness: float = 20.0  # apparent size in degrees; larger blurs the cast shadow
 
 
@@ -69,6 +69,11 @@ def _region(points: list[tuple[float, float]], camera: Camera, margin: float) ->
     right = min(camera.width, math.ceil(max(p[0] for p in points) + margin))
     bottom = min(camera.height, math.ceil(max(p[1] for p in points) + margin))
     return (left, top, right, bottom) if right - left > 1 and bottom - top > 1 else None
+
+
+def _square(camera: Camera, x: float, y: float, half: float) -> list[tuple[float, float]]:
+    """Return where the corners of a square on the ground appear."""
+    return [camera.project(x + i, max(y + j, 0.2), 0) for i in (-half, half) for j in (-half, half)]
 
 
 def render_job(
@@ -93,19 +98,14 @@ def render_job(
         raise WalkingPathError("A bollard can't stand this close to the camera.")
     corners = [(x + i * radius, y + j * radius) for i in (-1, 1) for j in (-1, 1)]
     body = _region([camera.project(*c, z) for c in corners for z in (0, height)], camera, 4)
-    # Far enough for the soft shadow around the foot and for the sun's shadow.
     reach = min(height / math.tan(math.radians(max(light.sun_elevation, 15))), 3.0)
-    around = 0.6 * scale
     turn = math.radians(light.sun_direction)
     tip = (x - reach * math.sin(turn), y + reach * math.cos(turn))
-    spots = [
-        (cx + i * around, max(cy + j * around, 0.2))
-        for cx, cy in ((x, y), tip)
-        for i in (-1, 1)
-        for j in (-1, 1)
-    ]
-    shadow = _region([camera.project(*s, 0) for s in spots], camera, 4)
-    if body is None or shadow is None:
+    # Around the foot for the soft shadow, and on to the shadow of the top for the sun's.
+    contact = _region(_square(camera, x, y, 0.5 * scale), camera, 4)
+    blur = 0.25 * scale
+    cast = _region([*_square(camera, x, y, blur), *_square(camera, *tip, blur)], camera, 4)
+    if body is None or contact is None or cast is None:
         raise WalkingPathError("The bollard is outside the photograph.")
     return {
         "model": asdict(model),
@@ -119,5 +119,5 @@ def render_job(
         "position": [x, y],
         "scale": scale,
         "rotation": rotation,
-        "regions": {"body": body, "shadow": shadow},
+        "regions": {"body": body, "contact_shadow": contact, "cast_shadow": cast},
     }

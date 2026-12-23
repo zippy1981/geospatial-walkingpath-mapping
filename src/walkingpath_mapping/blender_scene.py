@@ -13,10 +13,10 @@ from typing import Any
 
 import bpy
 
-# Shadows are soft, so they are rendered smaller and enlarged when used.
-SHADOW_RESOLUTION = 25  # percent
-BODY_SAMPLES = 48
-SHADOW_SAMPLES = 32
+# Shadows are soft, so they are rendered no larger than this and enlarged when used.
+SHADOW_SIZE = 360  # pixels
+BODY_SAMPLES = 32
+SHADOW_SAMPLES = 24
 SKY_COLOR = (0.9, 0.95, 1.0)
 
 
@@ -49,9 +49,9 @@ def build_bollard(model: dict[str, Any]) -> list[Any]:
     """Model the visible part of the bollard, standing on the ground at the origin."""
     radius, height = model["diameter"] / 2, model["height"]
     paint = material("Powder coat", model["color"], 0.35, 0)
-    # The post goes on into its ground sleeve; the lid is a separate part on top.
+    # The lid is a separate part on top of the post.
     seam = height - model["lid_thickness"]
-    post = cylinder("Post", radius, -0.05, seam - 0.001, 0.001)
+    post = cylinder("Post", radius, 0, seam - 0.001, 0.001)
     lid = cylinder("Lid", radius, seam, height, model["edge_radius"])
     for part in (post, lid):
         part.data.materials.append(paint)
@@ -106,6 +106,7 @@ def render_bollard(job: dict[str, Any]) -> None:
     render.engine = "CYCLES"
     scene.cycles.use_denoising = True
     scene.cycles.seed = 0
+    scene.cycles.max_bounces = 2
     scene.view_settings.view_transform = "Standard"
     render.film_transparent = True
     render.resolution_x, render.resolution_y = image["width"], image["height"]
@@ -114,9 +115,12 @@ def render_bollard(job: dict[str, Any]) -> None:
     render.use_border = True
     render.use_crop_to_border = True
 
-    def shoot(layer: str, region: list[int], sky_light: float, sun_light: float) -> None:
+    def shoot(layer: str, sky_light: float, sun_light: float) -> None:
         body = layer == "body"
-        render.resolution_percentage = 100 if body else SHADOW_RESOLUTION
+        region = job["regions"][layer]
+        longest = max(region[2] - region[0], region[3] - region[1])
+        reduced = max(1, min(100, 100 * SHADOW_SIZE // longest))
+        render.resolution_percentage = 100 if body else reduced
         scene.cycles.samples = BODY_SAMPLES if body else SHADOW_SAMPLES
         render.border_min_x = region[0] / image["width"]
         render.border_max_x = region[2] / image["width"]
@@ -127,14 +131,13 @@ def render_bollard(job: dict[str, Any]) -> None:
         render.filepath = job["outputs"][layer]
         bpy.ops.render.render(write_still=True)
 
-    regions = job["regions"]
     ground.hide_render = True
-    shoot("body", regions["body"], light["sky"], light["sun"])
+    shoot("body", light["sky"], light["sun"])
     ground.hide_render = False
     for part in parts:
         part.visible_camera = False
-    shoot("contact_shadow", regions["shadow"], 1, 0)
-    shoot("cast_shadow", regions["shadow"], 0, 3)
+    shoot("contact_shadow", 1, 0)
+    shoot("cast_shadow", 0, 3)
 
 
 if __name__ == "__main__":
