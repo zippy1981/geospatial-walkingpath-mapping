@@ -38,6 +38,11 @@ app.command(
     help="Save finished pictures as GIMP files.",
 )
 app.command(
+    "walkingpath_mapping.commands.review:app",
+    name="review",
+    help="Check and correct the pictures in a browser.",
+)
+app.command(
     "walkingpath_mapping.commands.signs:app",
     name="signs",
     help="Remove regulatory signs from the photographs.",
