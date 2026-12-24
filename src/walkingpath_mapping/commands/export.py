@@ -5,6 +5,7 @@ from pathlib import Path
 from cyclopts import App
 
 from walkingpath_mapping.commands.bollards import photo_layers, preview_path, render_photo
+from walkingpath_mapping.commands.markers import marker_layers
 from walkingpath_mapping.composition import (
     Layer,
     background,
@@ -59,9 +60,11 @@ def export_photo(database: Database, photo: Photograph, command: list[str]) -> P
                 "Annotations", "Estimated Sizes", sizes_layer(size, measures), (0, 0), visible=False
             )
         )
+    base = background(photo, files)
+    # Under the bollards, which may stand in front of a post.
+    layers[:0] = marker_layers(database, photo, base)
     if files.inpainted.exists():
-        without_signs = background(photo, files)
-        layers.insert(0, Layer("Signage Removal", "Inpainted Background", without_signs, (0, 0)))
+        layers.insert(0, Layer("Signage Removal", "Inpainted Background", base, (0, 0)))
     destination = xcf_path(photo)
     export_xcf(open_upright(Path(photo.source_path)), layers, destination, command)
     preview = render_photo(database, photo)

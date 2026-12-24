@@ -24,6 +24,7 @@ from walkingpath_mapping.detection import (
 )
 from walkingpath_mapping.images import Mask, load_mask, open_upright, save_mask
 from walkingpath_mapping.inpainting import LAMA, Fill, inpaint
+from walkingpath_mapping.markers import WOOD_THRESHOLD, WOOD_WORDS, find_wood, label_image
 from walkingpath_mapping.surface import (
     SURFACE_THRESHOLD,
     SURFACE_WORDS,
@@ -39,6 +40,7 @@ type Inpainter = Literal["lama", "telea"]
 DETECTION_VERSION = 1
 INPAINTING_VERSION = 1
 SURFACE_VERSION = 1
+WOOD_VERSION = 1
 
 
 class MaskType(StrEnum):
@@ -68,6 +70,18 @@ class PhotoFiles:
         if not all(path.exists() for path in paths):
             return None
         return Surfaces(load_mask(paths[0]), load_mask(paths[1]))
+
+    @property
+    def wood(self) -> Path:
+        """The outlines of the wooden posts and rails, numbered as in the database."""
+        return self.directory / "wood.png"
+
+    def wood_masks(self, numbers: list[int]) -> list[Mask]:
+        """Return the outline of each numbered wooden part; empty if none were saved."""
+        if not self.wood.exists():
+            return [np.zeros((0, 0), dtype=np.bool_) for _ in numbers]
+        labels = np.asarray(Image.open(self.wood))
+        return [labels == number for number in numbers]
 
     @property
     def foreground(self) -> Path:
@@ -123,6 +137,11 @@ def surface_key(photo: Photograph) -> str:
 
 
 SURFACE_MASKS = (Surface.PAVED.value, Surface.UNPAVED.value)
+
+
+def wood_key(photo: Photograph) -> str:
+    """Identify everything the wooden parts found depend on."""
+    return _key(WOOD_VERSION, photo.checksum, DETECTOR, SEGMENTER, WOOD_WORDS, WOOD_THRESHOLD)
 
 
 def inpainting_key(photo: Photograph, files: PhotoFiles, inpainter: Inpainter) -> str:
@@ -190,6 +209,38 @@ def detect_surface(
     files.finish("surface", surface_key(photo))
 
 
+def detect_wood(
+    database: Database, photo: Photograph, files: PhotoFiles, models: Callable[[], SignModels]
+) -> None:
+    """Find the wooden posts and rails by the path, and which lack a reflective marker."""
+    image = open_upright(Path(photo.source_path))
+    shape = (image.height, image.width)
+    signs = np.zeros(shape, dtype=np.bool_)
+    for kind in (MaskType.FACE, MaskType.POST):
+        if files.mask(kind).exists():
+            signs |= load_mask(files.mask(kind))
+    surfaces = files.surfaces()
+    found = find_wood(image, models(), signs=signs, road=surfaces.road if surfaces else None)
+    files.directory.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(label_image([mask for _, mask in found], shape), "L").save(files.wood)
+    database.save_wooden_parts(
+        photo.id,
+        [
+            {"kind": part.kind.value, "box": part.box, "score": part.score, "marked": part.marked}
+            for part, _ in found
+        ],
+    )
+    files.finish("wood", wood_key(photo))
+
+
+def wood_needed(database: Database, photo: Photograph, files: PhotoFiles, redetect: bool) -> bool:
+    """Whether the wood has to be found: it is out of date and no choice was made by hand."""
+    if redetect:
+        return True
+    chosen = any(part["edited"] for part in database.wooden_parts(photo.id))
+    return not (chosen or (files.wood.exists() and files.finished("wood", wood_key(photo))))
+
+
 def surface_needed(
     database: Database, photo: Photograph, files: PhotoFiles, redetect: bool
 ) -> bool:
@@ -236,12 +287,13 @@ def process_photo(
     # Hand-edited masks only need inpainting, which works without the models; the
     # surface is found with "walkpath signs surface" or in the review app instead.
     surface = (detect or not edited) and surface_needed(database, photo, files, redetect)
+    wood = (detect or not edited) and wood_needed(database, photo, files, redetect)
     inpainted = (
         not detect
         and files.inpainted.exists()
         and files.finished("inpainting", inpainting_key(photo, files, inpainter))
     )
-    if inpainted and not surface:
+    if inpainted and not (surface or wood):
         if photo.processing_status in (Status.PROCESSING, Status.FAILED):
             database.set_status(photo.id, Status.AWAITING_REVIEW)
         return False
@@ -250,6 +302,7 @@ def process_photo(
         "prompt": PROMPT,
         "threshold": THRESHOLD,
         "surface_words": SURFACE_WORDS,
+        "wood_words": WOOD_WORDS,
         "redetect": redetect,
     }
     with database.processing_run(photo.id, versions, configuration):
@@ -259,6 +312,8 @@ def process_photo(
             detect_surface(database, photo, files, models)
         elif detect and not (database.surface(photo.id) or {}).get("edited"):
             classify_surface(database, photo, files)  # the sign may have moved
+        if wood:
+            detect_wood(database, photo, files, models)
         if not inpainted:
             inpaint_signs(photo, files, fill(), inpainter)
     return True
@@ -277,4 +332,20 @@ def process_surface(
     if not surface_needed(database, photo, files, redetect):
         return False
     detect_surface(database, photo, files, models)
+    return True
+
+
+def process_wood(
+    database: Database,
+    photo: Photograph,
+    work: Path,
+    *,
+    models: Callable[[], SignModels],
+    redetect: bool = False,
+) -> bool:
+    """Find only the wooden posts and rails, if out of date; return False if they weren't."""
+    files = photo_files(photo, work)
+    if not wood_needed(database, photo, files, redetect):
+        return False
+    detect_wood(database, photo, files, models)
     return True

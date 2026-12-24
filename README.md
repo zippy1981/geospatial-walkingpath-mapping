@@ -15,7 +15,7 @@ After the [development setup](#development-setup):
 ```sh
 walkpath photos download                 # get the photos
 walkpath photos index                    # read their positions
-walkpath signs process                   # remove the signs
+walkpath signs process                   # remove the signs, find the road and wooden posts
 walkpath bollards suggest 3              # a row of bollards on paved ground
 walkpath review                          # place bollards, correct and approve
 walkpath export xcf                      # save GIMP files
@@ -134,6 +134,23 @@ walkpath signs surface 3 --redetect # one photo, replacing corrections
 The models get this wrong sometimes. Leaf litter, for example, can be taken for gravel. Check
 and correct it on the review app's Signs page.
 
+## Reflective bands on wooden posts
+
+Wooden posts and post-and-rail barriers by the path that have no reflective marker get two
+3-inch bands of safety-yellow reflective tape near the top, or, on a rail, a band near each
+end ([ADR 0025](docs/adr/0025-reflective-bands-on-wooden-posts.md)). Edging timbers lying
+on the ground don't. `walkpath signs process` finds them too. To find only them, or to
+change which get bands:
+
+```sh
+walkpath markers find                    # every photo; choices made by hand are kept
+walkpath markers find 5 --redetect       # one photo, replacing choices
+walkpath markers set 5 2 --no-bands      # leave part 2 of photo 5 as it is
+```
+
+The bands are drawn in every finished picture, under the bollards, and are a layer of their
+own in the GIMP file. Change their colour, size and number in the `[markers]` settings.
+
 ## Placing bollards
 
 The quickest way is to let `walkpath` suggest a row, then adjust it in the review app:
@@ -182,6 +199,8 @@ The review app shows each photo next to its result, and lets you:
 - **Bollards:** choose the model, have a row suggested, or click where a bollard should
   stand. Move, resize, turn, space, raise and lower them, and adjust the horizon, light and
   shadows. Clicks on unpaved ground are refused when the sign stands by unpaved ground;
+- **Markers:** see which wooden posts and rails were found, which already have a marker,
+  and choose which get reflective bands;
 - **Show sizes:** draw the estimated road width, sign size and every gap between bollards.
   A gap is red if a side-by-side could get through or a wheelchair couldn't;
 - **Map:** the map of all the photos. Each marker links back to its photo;
@@ -202,7 +221,7 @@ walkpath photos map                                 # the map then links to thes
 ```
 
 Each file in `output/gimp/` has the untouched photo at the bottom, the version without signs
-above it, and every bollard and shadow in a layer of its own. This needs
+above it, the reflective bands, and every bollard and shadow in a layer of its own. This needs
 [GIMP 3](https://www.gimp.org/downloads/); GIMP 2 doesn't work
 ([ADR 0021](docs/adr/0021-write-gimp-files-with-gimp.md)).
 
@@ -257,9 +276,10 @@ src/walkingpath_mapping/
 ├── images.py           # image and mask files
 ├── inpainting.py       # reconstruct the background
 ├── layout.py           # where bollards may stand; a suggested row
+├── markers.py          # wooden posts and rails, and their reflective bands
 ├── review.py           # what the review app does to pictures
 ├── review_app.py       # the review page, run by Streamlit
-├── signs.py            # sign removal and surface steps, and their caching
+├── signs.py            # sign removal, surface and wood steps, and their caching
 ├── sizes.py            # estimated sizes, drawn over a picture
 ├── surface.py          # paved and unpaved ground
 ├── mapping.py          # Folium map
@@ -271,6 +291,7 @@ src/walkingpath_mapping/
 └── commands/
     ├── bollards.py     # `walkpath bollards ...`
     ├── export.py       # `walkpath export ...`
+    ├── markers.py      # `walkpath markers ...`
     ├── review.py       # `walkpath review`
     ├── photos.py       # `walkpath photos ...`
     └── signs.py        # `walkpath signs ...`

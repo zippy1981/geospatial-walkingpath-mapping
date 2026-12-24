@@ -41,6 +41,8 @@ class FakeModels:
     def __init__(self, *args: Any) -> None:
         self.calls = 0
         self.surface_calls = 0
+        self.wood_calls = 0
+        self.wood: list[Detection] = []  # what the wooden-post prompt finds
 
     def detect(self, image: Image.Image, prompt: str = "") -> list[Detection]:
         self.calls += 1
@@ -49,6 +51,9 @@ class FakeModels:
     def detect_words(
         self, image: Image.Image, words: tuple[str, ...], threshold: float
     ) -> list[Detection]:
+        if "wooden post" in words:
+            self.wood_calls += 1
+            return list(self.wood)
         self.surface_calls += 1
         return [Detection("asphalt", 0.5, ASPHALT), Detection("gravel", 0.4, GRAVEL)]
 
