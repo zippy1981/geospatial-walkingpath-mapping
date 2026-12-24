@@ -21,8 +21,20 @@ dependencies = [
     "cyclopts>=5.1,<6",
     "dynaconf>=3.2,<4",
     "folium>=0.20,<2",
+    "numpy>=2.2",
+    "opencv-python-headless>=4.12",
     "pillow>=12",
     "requests>=2.32",
+]
+
+[project.optional-dependencies]
+# Finding and removing signs (ADR 0018). Large, so only installed on request.
+ai = [
+    "huggingface-hub>=1.0",
+    "onnxruntime>=1.23",
+    "torch>=2.10",
+    "torchvision>=0.25",
+    "transformers>=5.0",
 ]
 
 [project.scripts]
@@ -110,3 +122,9 @@ untyped_calls_exclude = ["folium.plugins"]
 [[tool.mypy.overrides]]
 module = ["dynaconf", "dynaconf.*"]
 ignore_missing_imports = true
+
+# Optional extras, which aren't installed where mypy runs.
+[[tool.mypy.overrides]]
+module = ["huggingface_hub.*", "onnxruntime.*", "torch.*", "transformers.*"]
+ignore_missing_imports = true
+follow_imports = "skip"

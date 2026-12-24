@@ -38,6 +38,27 @@ walkpath photos map       # draw output/map/index.html; open it in a browser
 Photos without a usable GPS position are indexed, but won't appear on the map.
 `settings.example.toml` shows the settings you can change; copy it to `settings.toml`.
 
+## Removing the signs
+
+This step uses AI models that run on your own computer. A GPU is not needed. Install the
+extra packages once (the second line picks the smaller CPU-only build of PyTorch):
+
+```sh
+python -m pip install -e '.[ai]' \
+  --extra-index-url https://download.pytorch.org/whl/cpu
+```
+
+Then:
+
+```sh
+walkpath signs process                       # every photo; finished work is skipped
+walkpath signs process PXL_20261223_122229756.jpg
+```
+
+The first run downloads about 1 GB of models. The masks and the result are saved in
+`work/photos/<photo>/`. Without the AI packages the signs can't be found automatically
+([ADR 0018](docs/adr/0018-local-models-for-sign-removal.md)).
+
 ## Development setup
 
 You need Python 3.12 or newer (3.13 is the default; see `.python-version`). Always
@@ -80,12 +101,17 @@ src/walkingpath_mapping/
 ├── config.py           # Dynaconf settings (settings.toml, .secrets.toml, DYNACONF_*)
 ├── errors.py           # expected failures, reported without a traceback
 ├── database.py         # SQLite project database
+├── detection.py        # find and outline signs
+├── images.py           # image and mask files
+├── inpainting.py       # reconstruct the background
+├── signs.py            # sign removal steps and their caching
 ├── mapping.py          # Folium map
 ├── metadata.py         # EXIF metadata, read-only
 ├── project.py          # locations of generated files
 ├── google_photos.py    # shared album page parsing and photo downloads
 └── commands/
-    └── photos.py       # `walkpath photos ...`
+    ├── photos.py       # `walkpath photos ...`
+    └── signs.py        # `walkpath signs ...`
 tests/                  # pytest suite (coverage gate: 90%)
 docs/adr/               # architecture decision records
 ```

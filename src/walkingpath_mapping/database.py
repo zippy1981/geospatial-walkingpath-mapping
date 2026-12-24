@@ -1,12 +1,14 @@
 """The SQLite project database (see ADR 0016)."""
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from walkingpath_mapping.errors import WalkingPathError
 from walkingpath_mapping.metadata import PhotoMetadata
@@ -53,6 +55,26 @@ CREATE TABLE IF NOT EXISTS photographs (
     camera_make TEXT,
     camera_model TEXT,
     processing_status TEXT NOT NULL DEFAULT 'indexed'
+);
+CREATE TABLE IF NOT EXISTS processing_runs (
+    id INTEGER PRIMARY KEY,
+    photograph_id INTEGER NOT NULL REFERENCES photographs (id),
+    model_versions TEXT NOT NULL,
+    configuration TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    status TEXT NOT NULL,
+    error_message TEXT
+);
+CREATE TABLE IF NOT EXISTS masks (
+    id INTEGER PRIMARY KEY,
+    photograph_id INTEGER NOT NULL REFERENCES photographs (id),
+    mask_type TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    edited INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (photograph_id, mask_type, revision)
 );
 """
 
@@ -132,6 +154,71 @@ class Database:
                 "UPDATE photographs SET processing_status = ? WHERE id = ?",
                 (status.value, photograph_id),
             )
+
+    def record_mask(
+        self, photograph_id: int, mask_type: str, path: Path, *, edited: bool = False
+    ) -> None:
+        """Record a new revision of a mask."""
+        with self.connection:
+            self.connection.execute(
+                """
+                INSERT INTO masks
+                    (photograph_id, mask_type, file_path, revision, edited, created_at)
+                SELECT ?, ?, ?, COALESCE(MAX(revision), 0) + 1, ?, ? FROM masks
+                WHERE photograph_id = ? AND mask_type = ?
+                """,
+                (photograph_id, mask_type, str(path), edited, _now(), photograph_id, mask_type),
+            )
+
+    def has_edited_masks(self, photograph_id: int) -> bool:
+        """Whether the newest revision of any of the photograph's masks was made by hand."""
+        row = self.connection.execute(
+            """
+            SELECT MAX(edited) FROM masks AS m WHERE photograph_id = ? AND revision =
+                (SELECT MAX(revision) FROM masks
+                 WHERE photograph_id = m.photograph_id AND mask_type = m.mask_type)
+            """,
+            (photograph_id,),
+        ).fetchone()
+        return bool(row[0])
+
+    @contextmanager
+    def processing_run(
+        self, photograph_id: int, model_versions: dict[str, Any], configuration: dict[str, Any]
+    ) -> Iterator[None]:
+        """Record a processing run, and set the photograph's status to match its outcome."""
+        self.set_status(photograph_id, Status.PROCESSING)
+        with self.connection:
+            run_id = self.connection.execute(
+                """
+                INSERT INTO processing_runs
+                    (photograph_id, model_versions, configuration, started_at, status)
+                VALUES (?, ?, ?, ?, 'processing')
+                """,
+                (photograph_id, json.dumps(model_versions), json.dumps(configuration), _now()),
+            ).lastrowid
+        try:
+            yield
+        except Exception as exc:
+            self._finish_run(run_id, "failed", str(exc) or type(exc).__name__)
+            self.set_status(photograph_id, Status.FAILED)
+            raise
+        self._finish_run(run_id, "completed", None)
+        self.set_status(photograph_id, Status.AWAITING_REVIEW)
+
+    def _finish_run(self, run_id: int | None, status: str, error: str | None) -> None:
+        with self.connection:
+            self.connection.execute(
+                """
+                UPDATE processing_runs SET completed_at = ?, status = ?, error_message = ?
+                WHERE id = ?
+                """,
+                (_now(), status, error, run_id),
+            )
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _photograph(row: sqlite3.Row) -> Photograph:

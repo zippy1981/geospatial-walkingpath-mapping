@@ -27,6 +27,11 @@ app.command(
     name="photos",
     help="Fetch and index the photographs of the entrances.",
 )
+app.command(
+    "walkingpath_mapping.commands.signs:app",
+    name="signs",
+    help="Remove regulatory signs from the photographs.",
+)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
