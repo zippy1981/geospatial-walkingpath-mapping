@@ -1,0 +1,54 @@
+"""Tests for ``walkpath photos map``."""
+
+from pathlib import Path
+
+from tests.conftest import RunCli
+from tests.photo_factory import make_photo
+from walkingpath_mapping.database import Status
+from walkingpath_mapping.mapping import DISCLAIMER, STATUS_COLORS, build_map
+from walkingpath_mapping.project import project_database
+
+
+def test_map_shows_located_photographs(run_cli: RunCli, tmp_path: Path) -> None:
+    make_photo(tmp_path / "photos" / "a photo.jpg")
+    make_photo(tmp_path / "photos" / "b.jpg", color="red")
+    make_photo(tmp_path / "photos" / "nowhere.jpg", latitude=None)
+    run_cli(["photos", "index"])
+    with project_database() as database:
+        database.set_status(database.photograph("b.jpg").id, Status.APPROVED)
+
+    result = run_cli(["photos", "map"])
+
+    assert result.startswith("Mapped 2 of 3 photographs")
+    html = (tmp_path / "output" / "map" / "index.html").read_text(encoding="utf-8")
+    assert html.count("L.marker(") == 2
+    assert "40.666" in html
+    assert "../../photos/a%20photo.jpg" in html
+    assert "Indexed (1)" in html
+    assert "Approved (1)" in html
+    assert "data:image/jpeg;base64," in html
+    assert "/?photo=" in html
+    assert "nowhere.jpg" not in html
+    assert DISCLAIMER in html
+
+
+def test_map_links_exports_and_survives_a_missing_original(run_cli: RunCli, tmp_path: Path) -> None:
+    photo = make_photo(tmp_path / "photos" / "a.jpg")
+    run_cli(["photos", "index"])
+    photo.unlink()
+    with project_database() as database:
+        photographs = database.photographs()
+    destination = tmp_path / "map.html"
+    exports = {photographs[0].id: {"GIMP file": tmp_path / "gimp" / "a.xcf"}}
+    assert build_map(photographs, destination, exports=exports) == 1
+    html = destination.read_text(encoding="utf-8")
+    assert "gimp/a.xcf" in html
+    assert "data:image/jpeg" not in html
+
+
+def test_empty_map(run_cli: RunCli) -> None:
+    assert run_cli(["photos", "map"]).startswith("Mapped 0 of 0")
+
+
+def test_every_status_has_a_color() -> None:
+    assert set(STATUS_COLORS) == set(Status)

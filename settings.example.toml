@@ -4,3 +4,6 @@
 # photos_dir = "photos"    # original photographs, never modified
 # work_dir = "work"        # database, masks and other reproducible intermediate files
 # output_dir = "output"    # map, previews and GIMP files
+
+# Where the map links to the review app.
+# review_url = "http://localhost:8501"

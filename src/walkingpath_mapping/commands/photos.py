@@ -10,7 +10,7 @@ from walkingpath_mapping.database import Status
 from walkingpath_mapping.errors import WalkingPathError
 from walkingpath_mapping.google_photos import download_album
 from walkingpath_mapping.metadata import find_jpegs, read_metadata
-from walkingpath_mapping.project import photos_dir, project_database
+from walkingpath_mapping.project import output_dir, photos_dir, project_database
 
 app = App(name="photos", help="Fetch and index the photographs of the entrances.")
 
@@ -94,3 +94,20 @@ def status() -> str:
         counts = Counter(photo.processing_status for photo in database.photographs())
     lines = [f"{state.value:<20}{counts[state]:>5}" for state in Status]
     return "\n".join([*lines, f"{'total':<20}{counts.total():>5}"])
+
+
+@app.command(name="map")
+def map_photos() -> str:
+    """Draw the indexed photographs on an interactive map, ``output/map/index.html``."""
+    # Imported here so the other commands don't wait for folium.
+    from walkingpath_mapping.mapping import build_map
+
+    with project_database() as database:
+        photographs = database.photographs()
+    destination = output_dir() / "map" / "index.html"
+    count = build_map(
+        photographs,
+        destination,
+        review_url=get_settings().get("review_url", "http://localhost:8501"),
+    )
+    return f"Mapped {count} of {len(photographs)} photographs in {destination}"

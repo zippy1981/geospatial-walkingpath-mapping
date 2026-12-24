@@ -32,6 +32,7 @@ walkpath photos download
 walkpath photos index     # read EXIF metadata into work/walkpath.db; originals are never modified
 walkpath photos list      # what was found
 walkpath photos status    # how many photos are at each step
+walkpath photos map       # draw output/map/index.html; open it in a browser
 ```
 
 Photos without a usable GPS position are indexed, but won't appear on the map.
@@ -79,6 +80,7 @@ src/walkingpath_mapping/
 ├── config.py           # Dynaconf settings (settings.toml, .secrets.toml, DYNACONF_*)
 ├── errors.py           # expected failures, reported without a traceback
 ├── database.py         # SQLite project database
+├── mapping.py          # Folium map
 ├── metadata.py         # EXIF metadata, read-only
 ├── project.py          # locations of generated files
 ├── google_photos.py    # shared album page parsing and photo downloads

@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
     "cyclopts>=5.1,<6",
     "dynaconf>=3.2,<4",
+    "folium>=0.20,<2",
     "pillow>=12",
     "requests>=2.32",
 ]
@@ -102,6 +103,8 @@ python_version = "3.12"
 strict = true
 files = ["src", "tests"]
 mypy_path = "src"
+# These folium plugins are not annotated.
+untyped_calls_exclude = ["folium.plugins"]
 
 # Dynaconf ships no type information.
 [[tool.mypy.overrides]]
