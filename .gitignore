@@ -4,6 +4,8 @@
 
 # Photos are downloaded with `walkpath photos download`, never committed (see ADR 0015)
 /photos/
+/work/
+/output/
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
 *.[hH][eE][iI][cC]
