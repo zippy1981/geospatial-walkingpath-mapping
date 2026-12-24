@@ -19,6 +19,8 @@ classifiers = [
 ]
 dependencies = [
     "cyclopts>=5.1,<6",
+    "dynaconf>=3.2,<4",
+    "requests>=2.32",
 ]
 
 [project.scripts]
@@ -38,6 +40,7 @@ lint = [
     { include-group = "test" },
     "ruff>=0.16",
     "mypy>=2.4",
+    "types-requests",
 ]
 dev = [
     { include-group = "lint" },
@@ -98,3 +101,8 @@ python_version = "3.12"
 strict = true
 files = ["src", "tests"]
 mypy_path = "src"
+
+# Dynaconf ships no type information.
+[[tool.mypy.overrides]]
+module = ["dynaconf", "dynaconf.*"]
+ignore_missing_imports = true

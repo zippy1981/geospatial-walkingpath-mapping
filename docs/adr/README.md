@@ -21,6 +21,7 @@ ADRs 0001–0013 were adopted from the sibling
 | [0012](0012-pinned-requirements-txt.md) | Pin the development environment in a generated `requirements.txt` | Accepted |
 | [0013](0013-dev-container-with-powershell.md) | Provide a Python dev container with PowerShell | Accepted |
 | [0014](0014-protect-main-with-squash-only-prs.md) | Protect `main` and merge only squashed pull requests | Accepted |
+| [0015](0015-download-photos-from-a-shared-album.md) | Download photos from a Google Photos shared album, and never commit them | Accepted |
 
 ## Adding a new ADR
 
