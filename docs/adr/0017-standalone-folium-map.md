@@ -33,4 +33,5 @@ the phone can record exactly the same position for them.
 
 - Leaflet and the basemap tiles load from the internet, so viewing needs a connection.
 - The USGS basemaps only cover the United States, and look coarse when zoomed in far.
+  [0026](0026-new-jersey-aerial-photos.md) adds sharper New Jersey aerial photos.
 - The page shows exact photo positions. `output/` is git-ignored; share it deliberately.

@@ -32,6 +32,7 @@ ADRs 0001–0013 were adopted from the sibling
 | [0023](0023-bollards-on-paved-ground.md) | Find the road surface and put bollards on paved ground only | Accepted |
 | [0024](0024-a-catalogue-of-bollard-models.md) | Choose from a catalogue of bollard models; default to a retractable one | Accepted |
 | [0025](0025-reflective-bands-on-wooden-posts.md) | Add reflective bands to wooden posts and rails that lack a marker | Accepted |
+| [0026](0026-new-jersey-aerial-photos.md) | Show New Jersey's own aerial photos on the map | Accepted |
 
 ## Adding a new ADR
 

@@ -1,11 +1,12 @@
 """Tests for ``walkpath photos map``."""
 
+import re
 from pathlib import Path
 
 from tests.conftest import RunCli
 from tests.photo_factory import make_photo
 from walkingpath_mapping.database import Status
-from walkingpath_mapping.mapping import DISCLAIMER, STATUS_COLORS, build_map
+from walkingpath_mapping.mapping import DISCLAIMER, NJ_CREDIT, NJ_TILES, STATUS_COLORS, build_map
 from walkingpath_mapping.project import project_database
 
 
@@ -44,6 +45,22 @@ def test_map_links_exports_and_survives_a_missing_original(run_cli: RunCli, tmp_
     html = destination.read_text(encoding="utf-8")
     assert "gimp/a.xcf" in html
     assert "data:image/jpeg" not in html
+
+
+def test_new_jersey_aerial_photos_are_the_first_basemap(tmp_path: Path) -> None:
+    destination = tmp_path / "map.html"
+    build_map([], destination)
+    html = destination.read_text(encoding="utf-8")
+    assert NJ_TILES in html
+    assert NJ_CREDIT in html
+    assert "USGSImageryOnly" in html
+    assert "USGSTopo" in html
+    # Only the first basemap is added to the map at first; the others wait in the layer control.
+    assert html.index(NJ_TILES) < html.index("USGSImageryOnly")
+    added = re.findall(r"(tile_layer_\w+)\.addTo\(map_", html)
+    assert len(added) == 1
+    first = html.index(f"var {added[0]} = L.tileLayer(")
+    assert first < html.index(NJ_TILES) < html.index("USGSImageryOnly")
 
 
 def test_empty_map(run_cli: RunCli) -> None:
