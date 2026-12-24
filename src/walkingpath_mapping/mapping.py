@@ -24,6 +24,9 @@ STATUS_COLORS = {
 }
 DISCLAIMER = "Proposed visualization. Processed images do not show existing conditions."
 USGS_TILES = "https://basemap.nationalmap.gov/arcgis/rest/services/{service}/MapServer/tile/{{z}}/{{y}}/{{x}}"
+# New Jersey's own 1 ft aerial photos, taken in April 2020; free, with credit asked for.
+NJ_TILES = "https://maps.nj.gov/arcgis/rest/services/Basemap/Orthos_Natural_2020_NJ_WM/MapServer/tile/{z}/{y}/{x}"
+NJ_CREDIT = "NJ Office of Information Technology, Office of GIS (2020)"
 THUMBNAIL_SIZE = (240, 240)
 
 
@@ -76,7 +79,14 @@ def build_map(
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
     chart = folium.Map(tiles=None)
-    # Not OpenStreetMap or CARTO: see ADR 0017.
+    # Not OpenStreetMap, CARTO or Esri: see ADRs 0017 and 0026.
+    folium.TileLayer(
+        NJ_TILES,
+        name="Aerial photo, New Jersey 2020",
+        attr=NJ_CREDIT,
+        max_zoom=22,
+        max_native_zoom=20,
+    ).add_to(chart)
     for name, service in (("Aerial photo", "USGSImageryOnly"), ("Topographic", "USGSTopo")):
         folium.TileLayer(
             USGS_TILES.format(service=service),
@@ -84,7 +94,7 @@ def build_map(
             attr="USGS The National Map",
             max_zoom=20,
             max_native_zoom=16,
-            show=service == "USGSTopo",
+            show=False,
         ).add_to(chart)
     # One shared cluster fans out photographs taken from the same spot.
     cluster = MarkerCluster(control=False).add_to(chart)

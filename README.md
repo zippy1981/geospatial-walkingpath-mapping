@@ -74,6 +74,8 @@ walkpath photos map       # draw output/map/index.html; open it in a browser
 ```
 
 Photos without a usable GPS position are indexed, but won't appear on the map.
+The map opens on New Jersey's 1 ft aerial photos from 2020 (credit: NJ Office of GIS); the
+USGS aerial photos and topographic map are in its layer list, for places outside New Jersey.
 `settings.example.toml` shows the settings you can change; copy it to `settings.toml`.
 
 ## Removing the signs
