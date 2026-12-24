@@ -145,7 +145,8 @@ The review app shows each photo next to its result, and lets you:
 - approve or reject the result, export its GIMP file and update the map.
 
 Changes are saved at once. The app only accepts connections from your own computer
-([ADR 0022](docs/adr/0022-review-in-a-local-streamlit-app.md)).
+([ADR 0022](docs/adr/0022-review-in-a-local-streamlit-app.md)). To use it from another
+computer on a trusted network, run `walkpath review --address 0.0.0.0`; the app has no login.
 
 ## GIMP files
 

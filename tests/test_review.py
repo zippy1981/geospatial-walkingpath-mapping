@@ -210,6 +210,8 @@ def test_review_command(run_cli: RunCli, monkeypatch: pytest.MonkeyPatch) -> Non
     run_cli(["review", "--port", "9000"])
     assert "--server.port=9000" in commands[0]
     assert "--server.address=localhost" in commands[0]
+    run_cli(["review", "--address", "0.0.0.0"])
+    assert "--server.address=0.0.0.0" in commands[1]
     Result.returncode = 1
     with pytest.raises(WalkingPathError, match="stopped"):
         run_cli(["review"])
