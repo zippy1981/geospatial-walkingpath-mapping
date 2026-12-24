@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from streamlit_image_coordinates import streamlit_image_coordinates
 
 from walkingpath_mapping.bollards import (
@@ -23,12 +23,15 @@ from walkingpath_mapping.commands.bollards import (
     suggested_row,
 )
 from walkingpath_mapping.commands.export import export_photo
+from walkingpath_mapping.commands.markers import find as find_wood
+from walkingpath_mapping.commands.markers import gets_bands, marker_layers, wooden_parts
 from walkingpath_mapping.commands.photos import map_photos
 from walkingpath_mapping.commands.signs import process, surface
 from walkingpath_mapping.composition import (
     LABEL,
     Placement,
     Scene,
+    background,
     load_placements,
     load_scene,
     photo_camera,
@@ -75,7 +78,7 @@ SURFACE_NAMES = {
     Surface.UNPAVED: "Unpaved (gravel, packed earth)",
     Surface.UNKNOWN: "Unknown",
 }
-PAGES = ["Compare", "Signs", "Bollards", "Map"]
+PAGES = ["Compare", "Signs", "Bollards", "Markers", "Map"]
 
 
 @st.cache_data(max_entries=20, show_spinner=False)
@@ -113,7 +116,8 @@ def rendered(database: Database, photo: Photograph, *, collapsed: bool) -> Path 
 
     Pictures rendered before collapsed bollards existed have no collapsed version yet.
     """
-    if not database.placements(photo.id):
+    wanted = database.placements(photo.id) or (not collapsed and gets_bands(database, photo))
+    if not wanted:
         return None
     path = preview_path(photo, collapsed=collapsed)
     installed = preview_path(photo)
@@ -404,6 +408,62 @@ def edit_bollards(database: Database, photo: Photograph, files: PhotoFiles) -> N
         st.rerun()
 
 
+def with_bands(database: Database, photo: Photograph, files: PhotoFiles) -> Image.Image:
+    """Return the photograph with the chosen reflective bands, and every part numbered."""
+    base = background(photo, files)
+    result = base.convert("RGBA")
+    for layer in marker_layers(database, photo, base):
+        result.alpha_composite(layer.image, layer.offset)
+    shown = shrink(result.convert("RGB"), WIDTH)
+    draw = ImageDraw.Draw(shown)
+    scale = shown.width / base.width
+    font = ImageFont.load_default(max(12, shown.width // 45))
+    for number, (part, wanted, _) in enumerate(wooden_parts(database, photo, files), start=1):
+        box = [v * scale for v in part.box]
+        color = "lime" if part.marked else ("yellow" if wanted else "red")
+        draw.rectangle(box, outline=color, width=2)
+        draw.text((box[0] + 3, box[1] + 2), str(number), fill=color, font=font)
+    return shown
+
+
+def edit_markers(database: Database, photo: Photograph, files: PhotoFiles) -> None:
+    """Choose which wooden posts and rails get reflective bands."""
+    controls, picture = st.columns([1, 3])
+    parts = wooden_parts(database, photo, files)
+    with controls:
+        st.caption(
+            "Wooden posts and rails by the path without a reflective marker get two bands of "
+            "reflective tape. Green: already marked. Yellow: gets bands. Red: left as it is."
+        )
+        if not parts:
+            st.info(
+                "No wooden posts or rails were found by the path."
+                if files.wood.exists()
+                else "Not looked for yet. Press 'Find posts and rails'."
+            )
+        for number, (part, wanted, _) in enumerate(parts, start=1):
+            state = "already has a reflective marker" if part.marked else "has no marker"
+            chosen = st.checkbox(
+                f"{number}. {part.kind.value.capitalize()}: add bands",
+                value=wanted,
+                key=f"bands-{photo.id}-{number}",
+                help=f"Detection says it {state}.",
+            )
+            if chosen != wanted:
+                database.set_bands(photo.id, number, chosen)
+                st.rerun()
+        if st.button("Find posts and rails", help="Replaces the choices above."):
+            with st.spinner("Finding wooden posts and rails. This takes about a minute."):
+                find_wood(str(photo.id), redetect=True)
+            st.rerun()
+        if st.button("Render", type="primary", key="render-markers"):
+            with st.spinner("Rendering"):
+                render_photo(database, photo)
+            st.success("Done. See the Compare tab.")
+    with picture:
+        st.image(with_bands(database, photo, files))
+
+
 def show_map(database: Database) -> None:
     """Show the map of the photographs, made again if asked."""
     path = output_dir() / "map" / "index.html"
@@ -494,6 +554,8 @@ def main() -> None:
                 edit_signs(database, photo, files)
             elif page == "Bollards":
                 edit_bollards(database, photo, files)
+            elif page == "Markers":
+                edit_markers(database, photo, files)
             elif page == "Map":
                 show_map(database)
             else:

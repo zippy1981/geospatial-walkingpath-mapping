@@ -32,3 +32,12 @@
 # height = 0.9144
 # color = [0.905, 0.397, 0.0]   # linear RGB
 # kind = "removable"            # or "retractable", "fold-down"
+
+# Reflective bands added to wooden posts and rails that have no marker. Lengths in meters.
+# [markers]
+# color = "#F4A900"     # safety yellow, like the bollards
+# width = 0.0762        # 3 inches
+# gap = 0.0762          # between bands
+# margin = 0.0508       # from the top of a post to the first band
+# count = 2             # bands on each post
+# post_width = 0.1905   # how wide a post is taken to be, for scale

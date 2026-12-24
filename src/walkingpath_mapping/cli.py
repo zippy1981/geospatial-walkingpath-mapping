@@ -38,6 +38,11 @@ app.command(
     help="Save finished pictures as GIMP files.",
 )
 app.command(
+    "walkingpath_mapping.commands.markers:app",
+    name="markers",
+    help="Add reflective bands to wooden posts and rails without them.",
+)
+app.command(
     "walkingpath_mapping.commands.review:app",
     name="review",
     help="Check and correct the pictures in a browser.",

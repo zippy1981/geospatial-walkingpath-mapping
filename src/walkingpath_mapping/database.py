@@ -98,6 +98,17 @@ CREATE TABLE IF NOT EXISTS surfaces (
     edited INTEGER NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS wooden_parts (
+    photograph_id INTEGER NOT NULL REFERENCES photographs (id),
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    box TEXT NOT NULL,
+    score REAL NOT NULL,
+    marked INTEGER NOT NULL,
+    bands INTEGER NOT NULL,
+    edited INTEGER NOT NULL,
+    PRIMARY KEY (photograph_id, number)
+);
 CREATE TABLE IF NOT EXISTS exports (
     id INTEGER PRIMARY KEY,
     photograph_id INTEGER NOT NULL REFERENCES photographs (id),
@@ -238,6 +249,59 @@ class Database:
             self.connection.execute(
                 "INSERT OR REPLACE INTO surfaces VALUES (?, ?, ?, ?, ?)",
                 (photograph_id, label, score, edited, _now()),
+            )
+
+    def wooden_parts(self, photograph_id: int) -> list[dict[str, Any]]:
+        """Return the wooden posts and rails found by the path, numbered from 1.
+
+        ``marked`` says whether one already has a reflective marker, ``bands`` whether it
+        gets bands in the proposal, and ``edited`` whether ``bands`` was set by hand.
+        """
+        rows = self.connection.execute(
+            "SELECT number, kind, box, score, marked, bands, edited FROM wooden_parts "
+            "WHERE photograph_id = ? ORDER BY number",
+            (photograph_id,),
+        ).fetchall()
+        return [
+            {
+                **dict(row),
+                "box": tuple(json.loads(row["box"])),
+                "marked": bool(row["marked"]),
+                "bands": bool(row["bands"]),
+                "edited": bool(row["edited"]),
+            }
+            for row in rows
+        ]
+
+    def save_wooden_parts(self, photograph_id: int, parts: Iterable[dict[str, Any]]) -> None:
+        """Replace the wooden parts found in a photograph; each gets bands unless marked."""
+        with self.connection:
+            self.connection.execute(
+                "DELETE FROM wooden_parts WHERE photograph_id = ?", (photograph_id,)
+            )
+            self.connection.executemany(
+                "INSERT INTO wooden_parts VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+                [
+                    (
+                        photograph_id,
+                        number,
+                        part["kind"],
+                        json.dumps(list(part["box"])),
+                        part["score"],
+                        part["marked"],
+                        not part["marked"],
+                    )
+                    for number, part in enumerate(parts, start=1)
+                ],
+            )
+
+    def set_bands(self, photograph_id: int, number: int, bands: bool) -> None:
+        """Choose by hand whether a wooden part gets reflective bands."""
+        with self.connection:
+            self.connection.execute(
+                "UPDATE wooden_parts SET bands = ?, edited = 1 "
+                "WHERE photograph_id = ? AND number = ?",
+                (bands, photograph_id, number),
             )
 
     def scene(self, photograph_id: int) -> dict[str, Any] | None:

@@ -9,6 +9,7 @@ from cyclopts import App
 from walkingpath_mapping.blender import render_bollards
 from walkingpath_mapping.bollards import Light, configured_model, render_job
 from walkingpath_mapping.camera import EYE_HEIGHT, Camera
+from walkingpath_mapping.commands.markers import gets_bands, marker_layers
 from walkingpath_mapping.composition import (
     Layer,
     Placement,
@@ -91,13 +92,17 @@ def photo_layers(
 
 
 def render_photo(database: Database, photo: Photograph) -> Path:
-    """Draw a photograph's finished picture, and the same with every bollard collapsed."""
+    """Draw a photograph's finished picture, and the same with every bollard collapsed.
+
+    Reflective bands on wooden posts and rails are drawn in both.
+    """
     files = photo_files(photo, work_dir())
     destination = preview_path(photo)
     base = background(photo, files)
-    save_preview(flatten(base, photo_layers(database, photo)), destination)
+    markers = marker_layers(database, photo, base)
+    save_preview(flatten(base, markers + photo_layers(database, photo)), destination)
     if database.placements(photo.id):
-        lowered = flatten(base, photo_layers(database, photo, collapsed=True))
+        lowered = flatten(base, markers + photo_layers(database, photo, collapsed=True))
         save_preview(lowered, preview_path(photo, collapsed=True))
     else:
         preview_path(photo, collapsed=True).unlink(missing_ok=True)
@@ -221,11 +226,14 @@ def render(photo: str | None = None) -> str:
     Parameters
     ----------
     photo
-        File name or id of one photograph. Defaults to every photograph with bollards.
+        File name or id of one photograph. Defaults to every photograph with bollards or
+        reflective bands.
     """
     with project_database() as database:
         photographs = [database.photograph(photo)] if photo else database.photographs()
-        chosen = [p for p in photographs if photo or database.placements(p.id)]
+        chosen = [
+            p for p in photographs if photo or database.placements(p.id) or gets_bands(database, p)
+        ]
         for item in chosen:
             render_photo(database, item)
     return f"Rendered {len(chosen)} pictures in {output_dir() / 'previews'}"
