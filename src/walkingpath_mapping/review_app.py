@@ -1,5 +1,6 @@
 """The review page. Streamlit runs this file; start it with ``walkpath review``."""
 
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,7 @@ from walkingpath_mapping.surface import Surface
 
 WIDTH = 1000
 COLLAPSED = f"{LABEL}, bollards collapsed"
+PHOTO_LINK = re.compile(r'href="[^"]*/\?photo=(\d+)"')
 VIEWS = ["Original", "Detected signs", "Masks", "Without signs", LABEL, COLLAPSED]
 MASKS: dict[str, MaskType | Surface | None] = {
     "Sign face": MaskType.FACE,
@@ -106,7 +108,23 @@ def pick(image: Image.Image, name: str, *, drag: bool = False) -> list[tuple[flo
     return [(spot[x] / spot["width"], spot[y] / spot["height"]) for x, y in pairs]
 
 
-def view(photo: Photograph, files: PhotoFiles, name: str) -> Image.Image | None:
+def rendered(database: Database, photo: Photograph, *, collapsed: bool) -> Path | None:
+    """Return a finished picture, rendering it first if it is missing or out of date.
+
+    Pictures rendered before collapsed bollards existed have no collapsed version yet.
+    """
+    if not database.placements(photo.id):
+        return None
+    path = preview_path(photo, collapsed=collapsed)
+    installed = preview_path(photo)
+    stale = collapsed and installed.exists() and path.exists()
+    if not path.exists() or (stale and path.stat().st_mtime < installed.stat().st_mtime):
+        with st.spinner("Rendering the bollards"):
+            render_photo(database, photo)
+    return path
+
+
+def view(database: Database, photo: Photograph, files: PhotoFiles, name: str) -> Image.Image | None:
     """Return one of the pictures to compare."""
     original = shown_original(photo)
     if name == "Detected signs":
@@ -115,10 +133,9 @@ def view(photo: Photograph, files: PhotoFiles, name: str) -> Image.Image | None:
         return with_masks(original, files)
     if name == "Without signs":
         return shown_file(files.inpainted)
-    if name == LABEL:
-        return shown_file(preview_path(photo))
-    if name == COLLAPSED:
-        return shown_file(preview_path(photo, collapsed=True))
+    if name in (LABEL, COLLAPSED):
+        path = rendered(database, photo, collapsed=name == COLLAPSED)
+        return shown_file(path) if path else None
     return original
 
 
@@ -149,9 +166,17 @@ def compare(database: Database, photo: Photograph, files: PhotoFiles) -> None:
     for column, default in zip(st.columns(2), (0, VIEWS.index(LABEL)), strict=True):
         with column:
             name = st.selectbox("Show", VIEWS, index=default, key=f"view-{default}")
-            image = view(photo, files, name)
+            try:
+                image = view(database, photo, files, name)
+            except WalkingPathError as exc:
+                st.error(str(exc))
+                continue
             if image is None:
-                st.info("Not made yet.")
+                st.info(
+                    "No bollards placed yet. Place them on the Bollards page."
+                    if name in (LABEL, COLLAPSED)
+                    else "Not made yet."
+                )
             else:
                 st.image(with_sizes(image, measures, photo.width) if sizes else image)
 
@@ -388,7 +413,17 @@ def show_map(database: Database) -> None:
         st.info("No map yet. Press 'Update map'.")
         return
     st.caption("Click a photograph's marker, then 'Open in review app'.")
-    st.iframe(path, height=720)
+    url = app_url()
+    if url is None:
+        st.iframe(path, height=720)
+    else:
+        # A map drawn elsewhere links to localhost; here it should open this app.
+        st.iframe(relinked(path.read_text(encoding="utf-8"), url), height=720)
+
+
+def relinked(page: str, url: str) -> str:
+    """Point a map's 'Open in review app' links at ``url``."""
+    return PHOTO_LINK.sub(lambda match: f'href="{url}/?photo={match[1]}"', page)
 
 
 def app_url() -> str | None:
@@ -423,7 +458,6 @@ def sidebar(database: Database, photo: Photograph, files: PhotoFiles) -> None:
             st.error(str(exc))
     if st.button("Update map"):
         st.success(map_photos(review_url=app_url()))
-    st.link_button("Open the map in a new tab", "./?page=Map")
     st.caption("Processed pictures are proposals. They don't show existing conditions.")
 
 

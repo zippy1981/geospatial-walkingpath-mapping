@@ -327,7 +327,22 @@ def test_compare_sizes_and_collapsed_view(photo: Photograph) -> None:
     app.toggle[0].set_value(True).run()
     assert not app.exception
     app.selectbox[1].select(VIEWS_LAST).run()
-    assert "Not made yet" in app.info[0].value
+    assert "No bollards placed yet" in app.info[0].value
+
+
+@pytest.mark.usefixtures("fake_blender")
+def test_missing_collapsed_picture_is_rendered(
+    photo: Photograph, run_cli: RunCli, tmp_path: Path
+) -> None:
+    # Pictures rendered before collapsed bollards existed have only the installed one.
+    run_cli(["bollards", "place", photo.filename, "0.5", "0.8"])
+    (collapsed,) = (tmp_path / "output" / "previews").glob("*-collapsed.jpg")
+    collapsed.unlink()
+    app = open_app()
+    app.selectbox[1].select(VIEWS_LAST).run()
+    assert not app.exception
+    assert collapsed.exists()
+    assert not app.info
 
 
 def test_map_page(photo: Photograph, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -339,6 +354,14 @@ def test_map_page(photo: Photograph, monkeypatch: pytest.MonkeyPatch) -> None:
     press(app, "Update map")
     assert app.success[0].value.startswith("Mapped 1 of 1")
     assert (Path("output") / "map" / "index.html").exists()
-    assert any(
-        getattr(b, "label", None) == "Open the map in a new tab" for b in app.get("link_button")
+    assert not app.get("link_button")
+
+
+def test_map_links_open_this_app() -> None:
+    from walkingpath_mapping.review_app import relinked
+
+    page = '<a href="http://localhost:8501/?photo=7" target="_blank">Open in review app</a>'
+    assert relinked(page, "http://walk.example:8501") == (
+        '<a href="http://walk.example:8501/?photo=7" target="_blank">Open in review app</a>'
     )
+    assert relinked('<a href="photos/a.jpg">', "http://x") == '<a href="photos/a.jpg">'

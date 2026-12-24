@@ -184,8 +184,7 @@ The review app shows each photo next to its result, and lets you:
   shadows. Clicks on unpaved ground are refused when the sign stands by unpaved ground;
 - **Show sizes:** draw the estimated road width, sign size and every gap between bollards.
   A gap is red if a side-by-side could get through or a wheelchair couldn't;
-- **Map:** the map of all the photos. "Open the map in a new tab" in the sidebar shows it on
-  its own, and each marker links back to its photo;
+- **Map:** the map of all the photos. Each marker links back to its photo;
 - approve or reject the result, export its GIMP file and update the map.
 
 Changes are saved at once. The app only accepts connections from your own computer
