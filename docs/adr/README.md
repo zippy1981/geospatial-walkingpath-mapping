@@ -25,10 +25,12 @@ ADRs 0001–0013 were adopted from the sibling
 | [0016](0016-photo-editor-architecture.md) | Build the entrance photo editor as resumable stages around a SQLite database | Accepted |
 | [0017](0017-standalone-folium-map.md) | Draw the map as a standalone Folium page | Accepted |
 | [0018](0018-local-models-for-sign-removal.md) | Remove signs with Grounding DINO, SAM 2 and LaMa, run locally | Accepted |
-| [0019](0019-render-a-real-bollard-with-blender.md) | Render a real bollard product to scale with Blender | Accepted |
+| [0019](0019-render-a-real-bollard-with-blender.md) | Render a real bollard product to scale with Blender | Accepted; product superseded by [0024](0024-a-catalogue-of-bollard-models.md) |
 | [0020](0020-composite-from-saved-parameters.md) | Rebuild every picture from saved parameters and separate layers | Accepted |
 | [0021](0021-write-gimp-files-with-gimp.md) | Let GIMP 3 itself write the layered files | Accepted |
 | [0022](0022-review-in-a-local-streamlit-app.md) | Review and correct pictures in a local Streamlit app | Accepted |
+| [0023](0023-bollards-on-paved-ground.md) | Find the road surface and put bollards on paved ground only | Accepted |
+| [0024](0024-a-catalogue-of-bollard-models.md) | Choose from a catalogue of bollard models; default to a retractable one | Accepted |
 
 ## Adding a new ADR
 

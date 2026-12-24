@@ -12,12 +12,20 @@ import walkingpath_mapping
 from tests.conftest import RunCli
 from tests.photo_factory import make_photo
 from tests.test_bollards import fake_blender  # noqa: F401
-from walkingpath_mapping.bollards import TRAFFICGUARD_RP3504
-from walkingpath_mapping.composition import Placement, load_placements, load_scene, photo_camera
+from walkingpath_mapping.bollards import INCH, TRAFFICGUARD_RP3504
+from walkingpath_mapping.commands.bollards import preview_path
+from walkingpath_mapping.composition import (
+    Placement,
+    gaps,
+    load_placements,
+    load_scene,
+    photo_camera,
+    photo_model,
+)
 from walkingpath_mapping.database import Photograph, Status
 from walkingpath_mapping.detection import Detection, save_detections
 from walkingpath_mapping.errors import WalkingPathError
-from walkingpath_mapping.images import load_mask
+from walkingpath_mapping.images import load_mask, save_mask
 from walkingpath_mapping.project import project_database, work_dir
 from walkingpath_mapping.review import (
     draw_on_mask,
@@ -26,8 +34,10 @@ from walkingpath_mapping.review import (
     with_outlines,
 )
 from walkingpath_mapping.signs import MaskType, photo_files
+from walkingpath_mapping.surface import Surface
 
 PAGE = Path(walkingpath_mapping.__file__).with_name("review_app.py")
+VIEWS_LAST = "Proposed visualization, bollards collapsed"
 
 
 class Clicks:
@@ -98,6 +108,18 @@ def test_photo_link_from_the_map(photo: Photograph, run_cli: RunCli, tmp_path: P
     assert app.sidebar.selectbox[0].value == wanted
 
 
+def choose(app: AppTest, label: str, value: Any) -> None:
+    next(b for b in app.selectbox if b.label == label).select(value).run()
+    assert not app.exception
+
+
+def spacing(photo: Photograph) -> list[float]:
+    with project_database() as database:
+        scene = load_scene(database, photo, photo_files(photo, work_dir()))
+        camera = photo_camera(photo, scene)
+        return gaps(camera, photo_model(database, photo), saved(photo))
+
+
 @pytest.mark.usefixtures("fake_blender")
 def test_place_move_space_and_remove_bollards(photo: Photograph, clicks: Clicks) -> None:
     app = open_app("Bollards")
@@ -110,21 +132,34 @@ def test_place_move_space_and_remove_bollards(photo: Photograph, clicks: Clicks)
     app.run()
     assert "horizon" in app.warning[0].value
 
-    app.number_input[0].set_value(3)
+    next(n for n in app.number_input if n.label.startswith("Widest gap")).set_value(30.0).run()
     press(app, "Space evenly")
-    assert [round(p.x, 2) for p in saved(photo)] == [0.2, 0.5, 0.8]
+    row = saved(photo)
+    assert len(row) > 2
+    assert [round(p.x, 2) for p in (row[0], row[-1])] == [0.2, 0.8]
+    assert max(spacing(photo)) <= 30 * INCH + 1e-6
 
-    app.main.selectbox[0].select("Bollard 2").run()
+    choose(app, "Click on the picture to place", "Bollard 2")
     clicks.next = {"x": 50, "y": 90}
     app.run()
     assert (0.5, 0.9) in [(p.x, p.y) for p in saved(photo)]
 
-    app.main.selectbox[0].select("Bollard 1").run()
+    choose(app, "Click on the picture to place", "Bollard 1")
+    count = len(saved(photo))
     press(app, "Remove this bollard")
-    assert len(saved(photo)) == 2
+    assert len(saved(photo)) == count - 1
 
+    press(app, "All collapsed")
+    assert all(p.collapsed for p in saved(photo))
     press(app, "Render")
     assert app.success
+    assert preview_path(photo, collapsed=True).exists()
+    press(app, "All installed")
+    assert not any(p.collapsed for p in saved(photo))
+
+    choose(app, "Bollard", TRAFFICGUARD_RP3504.name)
+    with project_database() as database:
+        assert photo_model(database, photo) == TRAFFICGUARD_RP3504
 
 
 def test_scene_is_saved(photo: Photograph, clicks: Clicks) -> None:
@@ -218,3 +253,92 @@ def test_review_command(run_cli: RunCli, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
     with pytest.raises(WalkingPathError, match="needs Streamlit"):
         run_cli(["review"])
+
+
+def ground(photo: Photograph, paved_from: float = 0.85) -> None:
+    """Give the photograph gravel down to ``paved_from`` of its height, and asphalt below."""
+    files = photo_files(photo, work_dir())
+    paved = np.zeros((photo.height, photo.width), dtype=np.bool_)
+    paved[int(paved_from * photo.height) :] = True
+    unpaved = np.zeros_like(paved)
+    unpaved[int(0.5 * photo.height) : int(paved_from * photo.height)] = True
+    save_mask(paved, files.surface(Surface.PAVED))
+    save_mask(unpaved, files.surface(Surface.UNPAVED))
+    with project_database() as database:
+        database.save_surface(photo.id, "unpaved", 0.9)
+
+
+@pytest.mark.usefixtures("fake_blender")
+def test_bollards_only_on_paved_ground(photo: Photograph, clicks: Clicks) -> None:
+    ground(photo)
+    app = open_app("Bollards")
+    assert any("paved ground only" in c.value for c in app.caption)
+    clicks.next = {"x": 50, "y": 70}  # gravel
+    app.run()
+    assert "unpaved ground" in app.warning[0].value
+    assert saved(photo) == []
+    clicks.next = {"x": 50, "y": 95}  # asphalt
+    app.run()
+    assert len(saved(photo)) == 1
+
+    press(app, "Suggest positions")
+    row = saved(photo)
+    assert len(row) >= 2
+    assert all(p.y > 0.85 for p in row)
+    assert max(spacing(photo)) <= 48 * INCH + 1e-6
+
+    app.toggle[0].set_value(True).run()  # Show sizes
+    assert not app.exception
+
+
+def test_suggest_without_surface(photo: Photograph) -> None:
+    app = open_app("Bollards")
+    press(app, "Suggest positions")
+    assert "signs surface" in app.warning[0].value
+
+
+def test_correct_the_surface(photo: Photograph, clicks: Clicks) -> None:
+    ground(photo)
+    app = open_app("Signs")
+    assert any("detection, 90%" in c.value for c in app.caption)
+    choose(app, "The sign stands by", Surface.PAVED)
+    with project_database() as database:
+        assert database.surface(photo.id) == {"label": "paved", "score": 1.0, "edited": True}
+    assert any("Set by you" in c.value for c in app.caption)
+
+    app.radio[0].set_value("Paved ground").run()
+    app.radio[2].set_value("Rectangle").run()
+    clicks.next = {"x1": 0, "y1": 50, "x2": 100, "y2": 100}
+    app.run()
+    files = photo_files(photo, work_dir())
+    surfaces = files.surfaces()
+    assert surfaces is not None
+    assert surfaces.paved[300, 150]
+    with project_database() as database:
+        assert database.has_edited_masks(photo.id, ["paved"])
+    press(app, "Decide from the masks")
+    with project_database() as database:
+        assert database.surface(photo.id)["label"] == "paved"  # type: ignore[index]
+
+
+def test_compare_sizes_and_collapsed_view(photo: Photograph) -> None:
+    ground(photo)
+    app = open_app()
+    app.toggle[0].set_value(True).run()
+    assert not app.exception
+    app.selectbox[1].select(VIEWS_LAST).run()
+    assert "Not made yet" in app.info[0].value
+
+
+def test_map_page(photo: Photograph, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = AppTest.from_file(str(PAGE), default_timeout=30)
+    app.query_params["page"] = "Map"
+    app.run()
+    assert not app.exception
+    assert "No map yet" in app.info[0].value
+    press(app, "Update map")
+    assert app.success[0].value.startswith("Mapped 1 of 1")
+    assert (Path("output") / "map" / "index.html").exists()
+    assert any(
+        getattr(b, "label", None) == "Open the map in a new tab" for b in app.get("link_button")
+    )

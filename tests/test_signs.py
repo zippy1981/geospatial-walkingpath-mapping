@@ -28,15 +28,29 @@ FACE: Box = (40, 20, 80, 50)
 POST: Box = (57, 50, 63, 110)
 
 
+GRAVEL: Box = (0, 70, 160, 112)
+ASPHALT: Box = (0, 112, 160, 120)
+
+
 class FakeModels:
-    """Finds one sign at a fixed place, and segments boxes as filled rectangles."""
+    """Finds one sign at a fixed place, standing on gravel with asphalt in front of it.
+
+    Boxes are segmented as filled rectangles.
+    """
 
     def __init__(self, *args: Any) -> None:
         self.calls = 0
+        self.surface_calls = 0
 
-    def detect(self, image: Image.Image) -> list[Detection]:
+    def detect(self, image: Image.Image, prompt: str = "") -> list[Detection]:
         self.calls += 1
         return [Detection("metal road sign", 0.5, FACE), Detection("wooden post", 0.4, POST)]
+
+    def detect_words(
+        self, image: Image.Image, words: tuple[str, ...], threshold: float
+    ) -> list[Detection]:
+        self.surface_calls += 1
+        return [Detection("asphalt", 0.5, ASPHALT), Detection("gravel", 0.4, GRAVEL)]
 
     def segment(self, image: Image.Image, boxes: list[Box]) -> list[Mask]:
         masks = []
@@ -114,7 +128,8 @@ def test_process_stores_masks_and_results(
     with project_database() as database:
         photo = database.photograph("a.jpg")
         run = database.connection.execute("SELECT * FROM processing_runs").fetchone()
-        assert database.connection.execute("SELECT COUNT(*) FROM masks").fetchone()[0] == 3
+        assert database.connection.execute("SELECT COUNT(*) FROM masks").fetchone()[0] == 5
+        assert database.surface(photo.id) == {"label": "unpaved", "score": 0.726, "edited": False}
     assert photo.processing_status is Status.AWAITING_REVIEW
     assert run["status"] == "completed"
     assert "grounding-dino" in run["model_versions"]

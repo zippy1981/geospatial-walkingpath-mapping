@@ -5,7 +5,14 @@ from pathlib import Path
 from cyclopts import App
 
 from walkingpath_mapping.commands.bollards import photo_layers, preview_path, render_photo
-from walkingpath_mapping.composition import Layer, background
+from walkingpath_mapping.composition import (
+    Layer,
+    background,
+    load_placements,
+    load_scene,
+    photo_camera,
+    photo_model,
+)
 from walkingpath_mapping.config import get_settings
 from walkingpath_mapping.database import Database, Photograph, Status
 from walkingpath_mapping.errors import WalkingPathError
@@ -13,6 +20,7 @@ from walkingpath_mapping.gimp_export import export_xcf, gimp_command
 from walkingpath_mapping.images import open_upright
 from walkingpath_mapping.project import output_dir, project_database, work_dir
 from walkingpath_mapping.signs import photo_files
+from walkingpath_mapping.sizes import photo_measures, sizes_layer
 
 app = App(name="export", help="Save finished pictures as GIMP files.")
 
@@ -26,6 +34,31 @@ def export_photo(database: Database, photo: Photograph, command: list[str]) -> P
     """Save a photograph's GIMP file and preview."""
     files = photo_files(photo, work_dir())
     layers = photo_layers(database, photo)
+    if database.placements(photo.id):
+        # Hidden: shown in GIMP to see the same place with the bollards out of the way.
+        layers += photo_layers(
+            database,
+            photo,
+            collapsed=True,
+            groups=("Collapsed Bollard Shadows", "Collapsed Bollards"),
+            visible=False,
+            prefix="Collapsed ",
+        )
+    scene = load_scene(database, photo, files)
+    measures = photo_measures(
+        photo_camera(photo, scene),
+        files,
+        photo_model(database, photo),
+        load_placements(database, photo),
+        scene.clear_gap,
+    )
+    if measures:
+        size = (photo.width, photo.height)
+        layers.append(
+            Layer(
+                "Annotations", "Estimated Sizes", sizes_layer(size, measures), (0, 0), visible=False
+            )
+        )
     if files.inpainted.exists():
         without_signs = background(photo, files)
         layers.insert(0, Layer("Signage Removal", "Inpainted Background", without_signs, (0, 0)))
@@ -61,5 +94,9 @@ def xcf(photo: str | None = None) -> str:
 
 def exported_files(photo: Photograph) -> dict[str, Path]:
     """Return the finished files a photograph has, for the map to link to."""
-    files = {"Proposed view": preview_path(photo), "GIMP file": xcf_path(photo)}
+    files = {
+        "Proposed view": preview_path(photo),
+        "Bollards collapsed": preview_path(photo, collapsed=True),
+        "GIMP file": xcf_path(photo),
+    }
     return {name: path for name, path in files.items() if path.exists()}

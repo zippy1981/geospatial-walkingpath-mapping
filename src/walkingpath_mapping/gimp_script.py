@@ -39,6 +39,10 @@ def build(job: dict[str, Any]) -> None:
         image.insert_layer(layer, group, 0)
         layer.set_offsets(*item["offset"])
         layer.set_opacity(item["opacity"] * 100)
+        layer.set_visible(item.get("visible", True))
+    # A group whose layers are all hidden is hidden too, so it is easy to turn on.
+    for group in groups.values():
+        group.set_visible(any(child.get_visible() for child in group.get_children()))
     comment = job["comment"].encode()
     image.attach_parasite(Gimp.Parasite.new("gimp-comment", Gimp.PARASITE_PERSISTENT, comment))
     output = Gio.File.new_for_path(job["output"])

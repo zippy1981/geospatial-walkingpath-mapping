@@ -97,8 +97,15 @@ def status() -> str:
 
 
 @app.command(name="map")
-def map_photos() -> str:
-    """Draw the indexed photographs on an interactive map, ``output/map/index.html``."""
+def map_photos(*, review_url: str | None = None) -> str:
+    """Draw the indexed photographs on an interactive map, ``output/map/index.html``.
+
+    Parameters
+    ----------
+    review_url
+        Where the map links to the review app. Defaults to ``review_url`` in the settings,
+        or http://localhost:8501.
+    """
     # Imported here so the other commands don't wait for folium.
     from walkingpath_mapping.commands.export import exported_files
     from walkingpath_mapping.mapping import build_map
@@ -110,6 +117,6 @@ def map_photos() -> str:
         photographs,
         destination,
         exports={photo.id: exported_files(photo) for photo in photographs},
-        review_url=get_settings().get("review_url", "http://localhost:8501"),
+        review_url=review_url or get_settings().get("review_url", "http://localhost:8501"),
     )
     return f"Mapped {count} of {len(photographs)} photographs in {destination}"

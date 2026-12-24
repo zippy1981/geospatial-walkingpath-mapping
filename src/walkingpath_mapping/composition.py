@@ -1,5 +1,7 @@
 """Combine a photograph with its bollards (see ADR 0020)."""
 
+import itertools
+import math
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -8,7 +10,15 @@ import numpy as np
 from PIL import ExifTags, Image, ImageDraw, ImageFont
 
 from walkingpath_mapping.blender import RenderedBollard, render_bollards
-from walkingpath_mapping.bollards import BollardModel, Light, render_job
+from walkingpath_mapping.bollards import (
+    CLEAR_GAP,
+    BollardModel,
+    Light,
+    configured_gap,
+    configured_model,
+    render_job,
+    row_count,
+)
 from walkingpath_mapping.camera import (
     EYE_HEIGHT,
     HORIZON,
@@ -16,6 +26,7 @@ from walkingpath_mapping.camera import (
     estimate_horizon,
     focal_length,
 )
+from walkingpath_mapping.config import get_settings
 from walkingpath_mapping.database import Database, Photograph, Status
 from walkingpath_mapping.errors import WalkingPathError
 from walkingpath_mapping.images import load_mask, open_upright
@@ -36,6 +47,7 @@ class Placement:
     rotation: float = 0.0
     # Bollards with a higher number are in front. By default, lower in the photograph is nearer.
     z_order: int = 0
+    collapsed: bool = False  # lowered, lifted out or folded down, as the model allows
 
 
 @dataclass(frozen=True)
@@ -47,6 +59,7 @@ class Scene:
     light: Light = field(default_factory=Light)
     contact_shadow: float = 0.9  # opacity
     cast_shadow: float = 0.35  # opacity
+    clear_gap: float = CLEAR_GAP  # meters between bollards, at most
 
 
 @dataclass(frozen=True)
@@ -58,6 +71,7 @@ class Layer:
     image: Image.Image
     offset: tuple[int, int]
     opacity: float = 1.0
+    visible: bool = True
 
 
 def scene_from_dict(values: dict[str, Any]) -> Scene:
@@ -91,18 +105,27 @@ def default_scene(photo: Photograph, files: PhotoFiles, eye_height: float = EYE_
     The horizon is estimated from the photograph's sign, if it has one.
     """
     light = matching_light(open_upright(Path(photo.source_path)))
+    gap = configured_gap(get_settings().get("bollard"))
     face, post = files.mask(MaskType.FACE), files.mask(MaskType.POST)
     if not (face.exists() and post.exists()):
-        return Scene(eye_height=eye_height, light=light)
+        return Scene(eye_height=eye_height, light=light, clear_gap=gap)
     focal = focal_length(Path(photo.source_path), photo.width, photo.height)
     horizon = estimate_horizon(load_mask(face), load_mask(post), focal, eye_height)
-    return Scene(horizon=round(horizon, 4), eye_height=eye_height, light=light)
+    return Scene(horizon=round(horizon, 4), eye_height=eye_height, light=light, clear_gap=gap)
 
 
 def load_scene(database: Database, photo: Photograph, files: PhotoFiles) -> Scene:
     """Return the photograph's saved scene, or a default one."""
     saved = database.scene(photo.id)
-    return scene_from_dict(saved) if saved else default_scene(photo, files)
+    if not saved:
+        return default_scene(photo, files)
+    # Scenes saved before the gap could be set use the configured one.
+    return scene_from_dict({"clear_gap": configured_gap(get_settings().get("bollard")), **saved})
+
+
+def photo_model(database: Database, photo: Photograph) -> BollardModel:
+    """Return the bollard model a photograph's bollards were placed as, or the configured one."""
+    return configured_model(get_settings().get("bollard"), database.bollard_model(photo.id))
 
 
 def load_placements(database: Database, photo: Photograph) -> list[Placement]:
@@ -140,6 +163,28 @@ def spaced_evenly(camera: Camera, first: Placement, last: Placement, count: int)
     return row
 
 
+def spaced_by_gap(
+    camera: Camera, first: Placement, last: Placement, model: BollardModel, gap: float
+) -> list[Placement]:
+    """Return a row from one bollard to another with no gap wider than ``gap``."""
+    ends = [camera.ground((p.x * camera.width, p.y * camera.height)) for p in (first, last)]
+    if ends[0] is None or ends[1] is None:
+        raise WalkingPathError("A bollard can't stand above the horizon.")
+    span = math.dist(ends[0], ends[1])
+    count = row_count(span, gap, model.diameter * first.scale)
+    return spaced_evenly(camera, first, last, count)
+
+
+def gaps(camera: Camera, model: BollardModel, placements: list[Placement]) -> list[float]:
+    """Return the clear space between neighbouring bollards, from left to right, in meters."""
+    feet = [(camera.ground((p.x * camera.width, p.y * camera.height)), p.scale) for p in placements]
+    standing = sorted(((f, s) for f, s in feet if f is not None), key=lambda item: item[0][0])
+    return [
+        math.dist(a, b) - model.diameter * (sa + sb) / 2
+        for (a, sa), (b, sb) in itertools.pairwise(standing)
+    ]
+
+
 def _visible(image: Image.Image, offset: tuple[int, int], front: np.ndarray | None) -> Image.Image:
     """Hide the parts of a layer that are behind something in the photograph."""
     if front is None:
@@ -172,8 +217,18 @@ def bollard_layers(
     model: BollardModel,
     cache: Path,
     blender: str | None = None,
+    *,
+    collapsed: bool | None = None,
+    groups: tuple[str, str] = ("Bollard Shadows", "Bollards"),
+    visible: bool = True,
+    prefix: str = "",
 ) -> list[Layer]:
-    """Render the bollards and return their layers from bottom to top."""
+    """Render the bollards and return their layers from bottom to top.
+
+    ``collapsed`` shows every bollard collapsed, or every one installed, instead of each as
+    it was placed. ``groups`` names the layer groups of the shadows and of the bollards,
+    and ``prefix`` starts each layer's name (GIMP needs every name to be different).
+    """
     camera = photo_camera(photo, scene)
     jobs = [
         render_job(
@@ -183,6 +238,7 @@ def bollard_layers(
             (p.x * photo.width, p.y * photo.height),
             scale=p.scale,
             rotation=p.rotation,
+            collapsed=p.collapsed if collapsed is None else collapsed,
         )
         for p in placements
     ]
@@ -190,14 +246,15 @@ def bollard_layers(
     front = load_mask(files.foreground) if files.foreground.exists() else None
     layers = []
     for group, part, name, opacity in (
-        ("Bollard Shadows", "contact_shadow", "Contact Shadow", scene.contact_shadow),
-        ("Bollard Shadows", "cast_shadow", "Cast Shadow", scene.cast_shadow),
-        ("Bollards", "body", "Bollard", 1.0),
+        (groups[0], "contact_shadow", "Contact Shadow", scene.contact_shadow),
+        (groups[0], "cast_shadow", "Cast Shadow", scene.cast_shadow),
+        (groups[1], "body", "Bollard", 1.0),
     ):
         for number, bollard in enumerate(rendered, start=1):
             image, offset = _load(bollard, part)
             image = _visible(image, offset, front)
-            layers.append(Layer(group, f"{name} {number:02}", image, offset, opacity))
+            title = f"{prefix}{name} {number:02}"
+            layers.append(Layer(group, title, image, offset, opacity, visible))
     return layers
 
 
@@ -216,6 +273,8 @@ def flatten(base: Image.Image, layers: list[Layer]) -> Image.Image:
     """Return the finished picture, labelled as a proposal."""
     result = base.convert("RGBA")
     for layer in layers:
+        if not layer.visible:
+            continue
         image = layer.image
         if layer.opacity < 1:
             image = image.copy()

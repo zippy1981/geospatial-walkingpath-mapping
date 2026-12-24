@@ -16,6 +16,7 @@ After the [development setup](#development-setup):
 walkpath photos download                 # get the photos
 walkpath photos index                    # read their positions
 walkpath signs process                   # remove the signs
+walkpath bollards suggest 3              # a row of bollards on paved ground
 walkpath review                          # place bollards, correct and approve
 walkpath export xcf                      # save GIMP files
 walkpath photos map                      # draw the map
@@ -98,12 +99,12 @@ The first run downloads about 1 GB of models. The masks and the result are saved
 
 ## The bollard
 
-The bollard is a real product, the
-[TrafficGuard RP3504](https://www.trafficguard.net/hubfs/Spec%20Sheets/Round-Post-Key-Lock-Specifications.pdf):
-4.5 inches across, 36 inches high, yellow (RAL 1028), key-locked into a ground sleeve that is
-flush with the ground when the bollard is out. It is drawn to scale with
-[Blender](https://www.blender.org/)
-([ADR 0019](docs/adr/0019-render-a-real-bollard-with-blender.md)). Either:
+The default bollard is a real product, the
+[Source 4 Industries 4536RT](https://www.source4industries.com/products/stainless-steel-retractable-bollard-4536rt):
+4.5 inches across and 35.5 inches high, key-locked, and lowered into the ground, where it
+closes flush. It is drawn in safety yellow, to scale, with [Blender](https://www.blender.org/)
+([ADR 0019](docs/adr/0019-render-a-real-bollard-with-blender.md),
+[ADR 0024](docs/adr/0024-a-catalogue-of-bollard-models.md)). Either:
 
 - on Python 3.13, run `python -m pip install -e '.[render]'`; or
 - install Blender 5 and set `blender` in `settings.toml` to its program file.
@@ -112,10 +113,45 @@ flush with the ground when the bollard is out. It is drawn to scale with
 walkpath bollards preview    # draws output/previews/bollard.png, to check that it works
 ```
 
+The [TrafficGuard RP3504](https://www.trafficguard.net/hubfs/Spec%20Sheets/Round-Post-Key-Lock-Specifications.pdf),
+which lifts out instead, can be chosen too. Set `model` in the `[bollard]` settings (see
+`settings.example.toml`), or pick it for one photo on the review app's Bollards page. Other
+products can be described with the same settings. Each photo keeps the model its bollards
+were placed as.
+
+## The road surface
+
+Bollards go on solid pavement, not on gravel or packed earth
+([ADR 0023](docs/adr/0023-bollards-on-paved-ground.md)). `walkpath signs process` also finds
+the paved and unpaved ground in each photo, and which of them the sign stands by. To find
+only that:
+
+```sh
+walkpath signs surface              # every photo; corrections made by hand are kept
+walkpath signs surface 3 --redetect # one photo, replacing corrections
+```
+
+The models get this wrong sometimes. Leaf litter, for example, can be taken for gravel. Check
+and correct it on the review app's Signs page.
+
 ## Placing bollards
 
-Give the foot of each bollard as fractions of the photo's width and height, from the top
-left corner:
+The quickest way is to let `walkpath` suggest a row, then adjust it in the review app:
+
+```sh
+walkpath bollards suggest 3
+```
+
+The row goes across the paved ground nearest the sign. If the sign is by gravel or packed
+earth, that is the nearest paved ground, not the road the sign is on. The outer bollards stand
+at the edges, so nothing can drive around them. There are enough of them that no gap is wider
+than 48 inches: too narrow for a side-by-side (about 50 inches wide) or a car, wide enough for
+bicycles and wheelchairs. Change the gap with `clear_gap` in the `[bollard]` settings, or for one
+photo on the Bollards page. A path too narrow for two bollards with 36 inches between them
+gets one, in the middle.
+
+Bollards can also be placed by hand. Give the foot of each as fractions of the photo's width
+and height, from the top left corner:
 
 ```sh
 walkpath bollards place PXL_20261223_122229756.jpg 0.35 0.72 0.65 0.72
@@ -123,11 +159,13 @@ walkpath bollards place 3 0.2 0.8 0.8 0.8 --count 4    # 4 in a row, evenly spac
 walkpath bollards render                               # draw every picture again
 ```
 
-The pictures are saved in `output/previews/`, labelled "Proposed visualization". If the
-bollards look too large or too small, correct `--horizon` (the height of the horizon, as a
-fraction from the top) or `--eye-height` (how high the camera was held, in meters). To keep
-something in front of the bollards, such as a tree, paint it white in a black image of the
-same size and save that as `work/photos/<photo>/mask-foreground.png`.
+The pictures are saved in `output/previews/`, labelled "Proposed visualization". Each one
+comes in two versions: `<photo>.jpg` with the bollards as placed, and `<photo>-collapsed.jpg`
+with all of them lowered. If the bollards look too large or too small, correct `--horizon`
+(the height of the horizon, as a fraction from the top) or `--eye-height` (how high the
+camera was held, in meters). To keep something in front of the bollards, such as a tree,
+paint it white in a black image of the same size and save that as
+`work/photos/<photo>/mask-foreground.png`.
 
 ## Reviewing in the browser
 
@@ -139,14 +177,22 @@ walkpath review
 The review app shows each photo next to its result, and lets you:
 
 - **Signs:** correct what gets removed by dragging lines and rectangles on the picture, then
-  remove the signs again;
-- **Bollards:** click where a bollard should stand, move, resize, turn and space them, and
-  adjust the horizon, light and shadows;
+  remove the signs again. Correct the paved and unpaved ground the same way, and what the
+  sign stands by;
+- **Bollards:** choose the model, have a row suggested, or click where a bollard should
+  stand. Move, resize, turn, space, raise and lower them, and adjust the horizon, light and
+  shadows. Clicks on unpaved ground are refused when the sign stands by unpaved ground;
+- **Show sizes:** draw the estimated road width, sign size and every gap between bollards.
+  A gap is red if a side-by-side could get through or a wheelchair couldn't;
+- **Map:** the map of all the photos. "Open the map in a new tab" in the sidebar shows it on
+  its own, and each marker links back to its photo;
 - approve or reject the result, export its GIMP file and update the map.
 
 Changes are saved at once. The app only accepts connections from your own computer
 ([ADR 0022](docs/adr/0022-review-in-a-local-streamlit-app.md)). To use it from another
 computer on a trusted network, run `walkpath review --address 0.0.0.0`; the app has no login.
+A map updated from the app links back to the address it was opened at. A map drawn with
+`walkpath photos map` links to `review_url` in the settings, or `--review-url`.
 
 ## GIMP files
 
@@ -204,16 +250,19 @@ src/walkingpath_mapping/
 ├── errors.py           # expected failures, reported without a traceback
 ├── blender.py          # runs Blender
 ├── blender_scene.py    # the 3D scene, runs inside Blender
-├── bollards.py         # the bollard product and its render jobs
+├── bollards.py         # the bollard models, spacing and render jobs
 ├── camera.py           # perspective of a photograph
 ├── composition.py      # combines photo and bollards
 ├── database.py         # SQLite project database
 ├── detection.py        # find and outline signs
 ├── images.py           # image and mask files
 ├── inpainting.py       # reconstruct the background
+├── layout.py           # where bollards may stand; a suggested row
 ├── review.py           # what the review app does to pictures
 ├── review_app.py       # the review page, run by Streamlit
-├── signs.py            # sign removal steps and their caching
+├── signs.py            # sign removal and surface steps, and their caching
+├── sizes.py            # estimated sizes, drawn over a picture
+├── surface.py          # paved and unpaved ground
 ├── mapping.py          # Folium map
 ├── metadata.py         # EXIF metadata, read-only
 ├── project.py          # locations of generated files

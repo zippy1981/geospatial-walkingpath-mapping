@@ -1,4 +1,4 @@
-"""``walkpath bollards``: add removable bollards to the photographs."""
+"""``walkpath bollards``: add bollards to the photographs."""
 
 import shutil
 from dataclasses import replace
@@ -19,6 +19,7 @@ from walkingpath_mapping.composition import (
     load_placements,
     load_scene,
     photo_camera,
+    photo_model,
     save_composition,
     save_preview,
     spaced_evenly,
@@ -26,10 +27,13 @@ from walkingpath_mapping.composition import (
 from walkingpath_mapping.config import get_settings
 from walkingpath_mapping.database import Database, Photograph
 from walkingpath_mapping.errors import WalkingPathError
+from walkingpath_mapping.images import load_mask
+from walkingpath_mapping.layout import suggest_row
 from walkingpath_mapping.project import output_dir, project_database, work_dir
-from walkingpath_mapping.signs import photo_files
+from walkingpath_mapping.signs import MaskType, PhotoFiles, photo_files
+from walkingpath_mapping.surface import Surface, sign_foot
 
-app = App(name="bollards", help="Add removable bollards to the photographs.")
+app = App(name="bollards", help="Add bollards to the photographs.")
 
 PREVIEW_CAMERA = Camera(900, 1200, 1500, EYE_HEIGHT, 0.3)
 PREVIEW_FOOT = (450.0, 1050.0)
@@ -53,13 +57,22 @@ def preview() -> str:
     return f"Rendered a {model.name} to {destination}"
 
 
-def preview_path(photo: Photograph) -> Path:
-    """Where a photograph's finished picture is saved."""
-    return output_dir() / "previews" / f"{photo.stem}.jpg"
+def preview_path(photo: Photograph, *, collapsed: bool = False) -> Path:
+    """Where a photograph's finished picture is saved; ``collapsed`` with every bollard down."""
+    suffix = "-collapsed" if collapsed else ""
+    return output_dir() / "previews" / f"{photo.stem}{suffix}.jpg"
 
 
-def photo_layers(database: Database, photo: Photograph) -> list[Layer]:
-    """Render a photograph's saved bollards as layers."""
+def photo_layers(
+    database: Database,
+    photo: Photograph,
+    *,
+    collapsed: bool | None = None,
+    groups: tuple[str, str] = ("Bollard Shadows", "Bollards"),
+    visible: bool = True,
+    prefix: str = "",
+) -> list[Layer]:
+    """Render a photograph's saved bollards as layers; see ``bollard_layers``."""
     settings = get_settings()
     files = photo_files(photo, work_dir())
     return bollard_layers(
@@ -67,19 +80,83 @@ def photo_layers(database: Database, photo: Photograph) -> list[Layer]:
         files,
         load_scene(database, photo, files),
         load_placements(database, photo),
-        configured_model(settings.get("bollard")),
+        photo_model(database, photo),
         render_cache(),
         settings.get("blender"),
+        collapsed=collapsed,
+        groups=groups,
+        visible=visible,
+        prefix=prefix,
     )
 
 
 def render_photo(database: Database, photo: Photograph) -> Path:
-    """Draw a photograph's finished picture."""
+    """Draw a photograph's finished picture, and the same with every bollard collapsed."""
     files = photo_files(photo, work_dir())
     destination = preview_path(photo)
-    picture = flatten(background(photo, files), photo_layers(database, photo))
-    save_preview(picture, destination)
+    base = background(photo, files)
+    save_preview(flatten(base, photo_layers(database, photo)), destination)
+    if database.placements(photo.id):
+        lowered = flatten(base, photo_layers(database, photo, collapsed=True))
+        save_preview(lowered, preview_path(photo, collapsed=True))
+    else:
+        preview_path(photo, collapsed=True).unlink(missing_ok=True)
     return destination
+
+
+def sign_position(files: PhotoFiles) -> tuple[float, float] | None:
+    """Return where the sign's post meets the ground, if the sign was found."""
+    face, post = files.mask(MaskType.FACE), files.mask(MaskType.POST)
+    if not (face.exists() and post.exists()):
+        return None
+    return sign_foot(load_mask(face), load_mask(post))
+
+
+def suggested_row(database: Database, photo: Photograph) -> list[Placement]:
+    """Return a row of bollards across the paved ground nearest the sign."""
+    files = photo_files(photo, work_dir())
+    surfaces = files.surfaces()
+    if surfaces is None:
+        raise WalkingPathError(
+            f"The road surface of {photo.filename} wasn't found yet. "
+            "Run 'walkpath signs surface' first."
+        )
+    scene = load_scene(database, photo, files)
+    label = Surface((database.surface(photo.id) or {}).get("label", Surface.UNKNOWN))
+    return suggest_row(
+        photo_camera(photo, scene),
+        surfaces,
+        label,
+        sign_position(files),
+        photo_model(database, photo),
+        scene.clear_gap,
+    )
+
+
+@app.command
+def suggest(photo: str) -> str:
+    """Put a row of bollards across the paved ground nearest the sign, and draw the result.
+
+    There are enough bollards that no gap is wider than the clear gap (48 inches unless
+    ``bollard.clear_gap`` says otherwise). If the sign stands by gravel or packed earth,
+    the row goes on the nearest paved ground.
+
+    Parameters
+    ----------
+    photo
+        File name or id of the photograph.
+    """
+    with project_database() as database:
+        item = database.photograph(photo)
+        placements = suggested_row(database, item)
+        files = photo_files(item, work_dir())
+        scene = load_scene(database, item, files)
+        save_composition(database, item, scene, placements, photo_model(database, item))
+        destination = render_photo(database, item)
+    count = len(placements)
+    return (
+        f"Placed {count} bollard{'' if count == 1 else 's'} in {item.filename}; see {destination}"
+    )
 
 
 @app.command
@@ -129,10 +206,12 @@ def place(
         if count is not None:
             first, last = placements
             placements = spaced_evenly(photo_camera(item, scene), first, last, count)
-        model = configured_model(get_settings().get("bollard"))
-        save_composition(database, item, scene, placements, model)
+        save_composition(database, item, scene, placements, photo_model(database, item))
         destination = render_photo(database, item)
-    return f"Placed {len(placements)} bollards in {item.filename}; see {destination}"
+    count = len(placements)
+    return (
+        f"Placed {count} bollard{'' if count == 1 else 's'} in {item.filename}; see {destination}"
+    )
 
 
 @app.command

@@ -1,5 +1,7 @@
 """Tests for placing bollards and combining them with a photograph."""
 
+import sqlite3
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +15,7 @@ from walkingpath_mapping.camera import HORIZON
 from walkingpath_mapping.composition import (
     LABEL,
     Layer,
+    Scene,
     default_scene,
     flatten,
     load_placements,
@@ -20,11 +23,12 @@ from walkingpath_mapping.composition import (
     matching_light,
     photo_camera,
 )
-from walkingpath_mapping.database import Status
+from walkingpath_mapping.database import Status, open_database
 from walkingpath_mapping.errors import WalkingPathError
 from walkingpath_mapping.images import save_mask
 from walkingpath_mapping.project import project_database, work_dir
 from walkingpath_mapping.signs import MaskType, photo_files
+from walkingpath_mapping.surface import Surface
 
 pytestmark = pytest.mark.usefixtures("fake_blender")
 YELLOW = (244, 169, 0)
@@ -38,7 +42,9 @@ def photo_name(run_cli: RunCli, tmp_path: Path) -> str:
 
 
 def preview(tmp_path: Path) -> Image.Image:
-    (path,) = (tmp_path / "output" / "previews").glob("a-*.jpg")
+    (path,) = [
+        p for p in (tmp_path / "output" / "previews").glob("a-*.jpg") if "collapsed" not in p.name
+    ]
     with Image.open(path) as image:
         image.load()
     return image
@@ -149,3 +155,61 @@ def test_light_matches_the_photograph() -> None:
     assert sky((118, 118, 118)) == pytest.approx(1, abs=0.02)  # an 18% gray card
     assert sky((75, 75, 75)) == pytest.approx(0.39, abs=0.03)
     assert sky((0, 0, 0)) == 0.15
+
+
+def test_collapsed_preview(run_cli: RunCli, photo_name: str, tmp_path: Path) -> None:
+    run_cli(["bollards", "place", photo_name, "0.5", "0.8"])
+    previews = tmp_path / "output" / "previews"
+    (collapsed,) = previews.glob("a-*-collapsed.jpg")
+    with project_database() as database:
+        photo = database.photograph(photo_name)
+        database.save_composition(photo.id, {"light": {}}, [], "x")
+    run_cli(["bollards", "render", photo_name])
+    assert not collapsed.exists()  # no bollards, so nothing to collapse
+
+
+def test_suggest(run_cli: RunCli, photo_name: str) -> None:
+    with pytest.raises(WalkingPathError, match="signs surface"):
+        run_cli(["bollards", "suggest", photo_name])
+    with project_database() as database:
+        photo = database.photograph(photo_name)
+        files = photo_files(photo, work_dir())
+        paved = np.zeros((800, 600), dtype=np.bool_)
+        paved[650:] = True
+        save_mask(paved, files.surface(Surface.PAVED))
+        save_mask(np.zeros_like(paved), files.surface(Surface.UNPAVED))
+        database.save_surface(photo.id, "paved", 1.0)
+    assert run_cli(["bollards", "suggest", photo_name]).startswith("Placed ")
+    with project_database() as database:
+        row = load_placements(database, photo)
+        assert len(row) >= 2
+        assert all(p.y > 0.8 for p in row)
+        assert database.bollard_model(photo.id) == "Source 4 4536RT"
+
+
+def test_old_databases_are_upgraded(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE bollard_placements (id INTEGER PRIMARY KEY, photograph_id INTEGER, "
+            "bollard_model TEXT, x REAL, y REAL, scale REAL, rotation REAL, z_order INTEGER)"
+        )
+        connection.execute(
+            "INSERT INTO bollard_placements VALUES (1, 1, 'TrafficGuard RP3504', 0.5, 0.8, 1, 0, 0)"
+        )
+    connection.close()
+    with open_database(path) as database:
+        assert database.placements(1)[0]["collapsed"] is False
+        assert database.bollard_model(1) == "TrafficGuard RP3504"
+        assert database.bollard_model(2) is None
+    with open_database(path) as database:  # and only once
+        assert database.surface(1) is None
+
+
+def test_old_scenes_get_the_configured_gap(run_cli: RunCli, photo_name: str) -> None:
+    with project_database() as database:
+        photo = database.photograph(photo_name)
+        files = photo_files(photo, work_dir())
+        old = {k: v for k, v in asdict(Scene()).items() if k != "clear_gap"}
+        database.save_composition(photo.id, old, [], "x")
+        assert load_scene(database, photo, files).clear_gap == pytest.approx(1.2192)

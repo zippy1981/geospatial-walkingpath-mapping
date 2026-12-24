@@ -2,16 +2,28 @@
 
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 import streamlit as st
 from PIL import Image
 from streamlit_image_coordinates import streamlit_image_coordinates
 
-from walkingpath_mapping.bollards import configured_model
-from walkingpath_mapping.commands.bollards import preview_path, render_photo
+from walkingpath_mapping.bollards import (
+    CATALOGUE,
+    INCH,
+    BollardKind,
+    BollardModel,
+    configured_model,
+)
+from walkingpath_mapping.commands.bollards import (
+    preview_path,
+    render_photo,
+    suggested_row,
+)
 from walkingpath_mapping.commands.export import export_photo
 from walkingpath_mapping.commands.photos import map_photos
-from walkingpath_mapping.commands.signs import process
+from walkingpath_mapping.commands.signs import process, surface
 from walkingpath_mapping.composition import (
     LABEL,
     Placement,
@@ -19,16 +31,19 @@ from walkingpath_mapping.composition import (
     load_placements,
     load_scene,
     photo_camera,
+    photo_model,
     save_composition,
-    spaced_evenly,
+    spaced_by_gap,
 )
 from walkingpath_mapping.config import get_settings
 from walkingpath_mapping.database import Database, Photograph, Status
 from walkingpath_mapping.errors import WalkingPathError
 from walkingpath_mapping.gimp_export import gimp_command
-from walkingpath_mapping.project import project_database, work_dir
+from walkingpath_mapping.layout import allowed
+from walkingpath_mapping.project import output_dir, project_database, work_dir
 from walkingpath_mapping.review import (
     draw_on_mask,
+    mask_path,
     original_picture,
     read_mask,
     save_edited_mask,
@@ -36,17 +51,29 @@ from walkingpath_mapping.review import (
     with_detections,
     with_masks,
     with_outlines,
+    with_sizes,
 )
-from walkingpath_mapping.signs import MaskType, PhotoFiles, photo_files
+from walkingpath_mapping.signs import MaskType, PhotoFiles, classify_surface, photo_files
+from walkingpath_mapping.sizes import photo_measures
+from walkingpath_mapping.surface import Surface
 
 WIDTH = 1000
-VIEWS = ["Original", "Detected signs", "Masks", "Without signs", LABEL]
-MASKS = {
+COLLAPSED = f"{LABEL}, bollards collapsed"
+VIEWS = ["Original", "Detected signs", "Masks", "Without signs", LABEL, COLLAPSED]
+MASKS: dict[str, MaskType | Surface | None] = {
     "Sign face": MaskType.FACE,
     "Signpost": MaskType.POST,
     "Mounting hardware": MaskType.HARDWARE,
     "Foreground (stays in front of bollards)": None,
+    "Paved ground": Surface.PAVED,
+    "Unpaved ground (gravel, packed earth)": Surface.UNPAVED,
 }
+SURFACE_NAMES = {
+    Surface.PAVED: "Paved (asphalt, concrete)",
+    Surface.UNPAVED: "Unpaved (gravel, packed earth)",
+    Surface.UNKNOWN: "Unknown",
+}
+PAGES = ["Compare", "Signs", "Bollards", "Map"]
 
 
 @st.cache_data(max_entries=20, show_spinner=False)
@@ -90,18 +117,76 @@ def view(photo: Photograph, files: PhotoFiles, name: str) -> Image.Image | None:
         return shown_file(files.inpainted)
     if name == LABEL:
         return shown_file(preview_path(photo))
+    if name == COLLAPSED:
+        return shown_file(preview_path(photo, collapsed=True))
     return original
 
 
-def compare(photo: Photograph, files: PhotoFiles) -> None:
-    for column, default in zip(st.columns(2), (0, len(VIEWS) - 1), strict=True):
+def measures_of(database: Database, photo: Photograph, files: PhotoFiles) -> list[Any]:
+    """Return the estimated sizes to draw over the photograph."""
+    scene = load_scene(database, photo, files)
+    return photo_measures(
+        photo_camera(photo, scene),
+        files,
+        photo_model(database, photo),
+        load_placements(database, photo),
+        scene.clear_gap,
+    )
+
+
+def sizes_toggle(key: str) -> bool:
+    return st.toggle(
+        "Show sizes",
+        key=key,
+        help="Estimated from the perspective. Red gaps would let a side-by-side through, "
+        "or are narrower than the 36 inches a wheelchair needs.",
+    )
+
+
+def compare(database: Database, photo: Photograph, files: PhotoFiles) -> None:
+    sizes = sizes_toggle("sizes-compare")
+    measures = measures_of(database, photo, files) if sizes else []
+    for column, default in zip(st.columns(2), (0, VIEWS.index(LABEL)), strict=True):
         with column:
             name = st.selectbox("Show", VIEWS, index=default, key=f"view-{default}")
             image = view(photo, files, name)
             if image is None:
                 st.info("Not made yet.")
             else:
-                st.image(image)
+                st.image(with_sizes(image, measures, photo.width) if sizes else image)
+
+
+def surface_controls(database: Database, photo: Photograph, files: PhotoFiles) -> None:
+    """Show, and let the reviewer correct, what the road by the sign is made of."""
+    saved = database.surface(photo.id)
+    current = Surface(saved["label"]) if saved else Surface.UNKNOWN
+    options: list[Surface] = list(SURFACE_NAMES)
+    help_text = (
+        "Bollards go on paved ground. If the sign is by gravel or packed earth, they go on "
+        "the nearest paved ground instead."
+    )
+    chosen = st.selectbox(
+        "The sign stands by",
+        options,
+        index=options.index(current),
+        format_func=lambda option: SURFACE_NAMES[option],
+        key=f"surface-{photo.id}",
+        help=help_text,
+    )
+    if saved:
+        by = "you" if saved["edited"] else f"detection, {saved['score']:.0%} of the road nearby"
+        st.caption(f"Set by {by}.")
+    if chosen is not None and chosen != current:
+        database.save_surface(photo.id, chosen.value, 1.0, edited=True)
+        st.rerun()
+    left, right = st.columns(2)
+    if left.button("Find the road again", help="Replaces surface masks that you changed."):
+        with st.spinner("Finding the road surface. This takes about a minute."):
+            surface(str(photo.id), redetect=True)
+        st.rerun()
+    if right.button("Decide from the masks", help="After correcting the ground masks."):
+        classify_surface(database, photo, files)
+        st.rerun()
 
 
 def edit_signs(database: Database, photo: Photograph, files: PhotoFiles) -> None:
@@ -118,6 +203,8 @@ def edit_signs(database: Database, photo: Photograph, files: PhotoFiles) -> None
             del st.session_state["undo"]
             st.rerun()
         st.divider()
+        surface_controls(database, photo, files)
+        st.divider()
         inpainter = st.radio("Reconstruct with", ["lama", "telea"], horizontal=True)
         if st.button(
             "Remove signs", type="primary", help="Finds signs first if there are no masks."
@@ -132,8 +219,7 @@ def edit_signs(database: Database, photo: Photograph, files: PhotoFiles) -> None
     with picture:
         spots = pick(with_masks(shown_original(photo), files), f"mask-{photo.id}", drag=True)
     if spots:
-        path = files.foreground if kind is None else files.mask(kind)
-        before = read_mask(path, photo)
+        before = read_mask(mask_path(files, kind), photo)
         after = draw_on_mask(
             before,
             "Line" if shape == "Line" else "Rectangle",
@@ -168,57 +254,155 @@ def scene_controls(scene: Scene, key: str) -> Scene:
     return Scene(horizon, eye, light, contact, cast)
 
 
+def model_picker(database: Database, photo: Photograph) -> BollardModel:
+    """Choose the photograph's bollard model, from the catalogue and the settings."""
+    settings = get_settings().get("bollard")
+    configured = configured_model(settings)
+    current = photo_model(database, photo)
+    models = {m.name: m for m in [configured, *CATALOGUE.values()]}
+    names = list(models)
+    name = st.selectbox(
+        "Bollard",
+        names,
+        index=names.index(current.name) if current.name in names else 0,
+        key=f"model-{photo.id}",
+    )
+    model = configured_model(settings, name) if name != configured.name else configured
+    kind = {
+        BollardKind.RETRACTABLE: "lowers into the ground",
+        BollardKind.REMOVABLE: "lifts out",
+        BollardKind.FOLD_DOWN: "folds down",
+    }[model.kind]
+    st.caption(f"{model.diameter / INCH:.1f} in across, {model.height / INCH:.1f} in high; {kind}")
+    return model
+
+
+def bollard_controls(
+    placements: list[Placement], chosen: int, photo: Photograph
+) -> list[Placement]:
+    """Change one bollard, or put them all up or down."""
+    changed = list(placements)
+    if chosen >= 0:
+        current = placements[chosen]
+        key = f"{photo.id}-{chosen}-{current.x}-{current.y}"
+        changed[chosen] = replace(
+            current,
+            scale=st.slider("Size", 0.3, 3.0, current.scale, 0.05, key=f"size{key}"),
+            rotation=st.slider("Rotation", 0.0, 360.0, current.rotation, key=f"turn{key}"),
+            z_order=int(
+                st.number_input("Order (higher is in front)", value=current.z_order, key=f"z{key}")
+            ),
+            collapsed=st.toggle("Collapsed", current.collapsed, key=f"down{key}"),
+        )
+        if st.button("Remove this bollard"):
+            del changed[chosen]
+    if placements:
+        up, down = st.columns(2)
+        if up.button("All installed"):
+            changed = [replace(p, collapsed=False) for p in changed]
+        if down.button("All collapsed"):
+            changed = [replace(p, collapsed=True) for p in changed]
+    return changed
+
+
 def edit_bollards(database: Database, photo: Photograph, files: PhotoFiles) -> None:
-    model = configured_model(get_settings().get("bollard"))
     scene = load_scene(database, photo, files)
     placements = load_placements(database, photo)
+    saved = database.surface(photo.id)
+    label = Surface(saved["label"]) if saved else Surface.UNKNOWN
     changed_scene, changed = scene, list(placements)
     controls, picture = st.columns([1, 3])
     with controls:
-        st.caption(f"{model.name}, {model.height / 0.0254:.0f} inches high")
+        model = model_picker(database, photo)
         choices = ["New bollard", *(f"Bollard {n}" for n in range(1, len(placements) + 1))]
         chosen = choices.index(st.selectbox("Click on the picture to place", choices)) - 1
-        if chosen >= 0:
-            current = placements[chosen]
-            key = f"{photo.id}-{chosen}-{current.x}-{current.y}"
-            changed[chosen] = replace(
-                current,
-                scale=st.slider("Size", 0.3, 3.0, current.scale, 0.05, key=f"size{key}"),
-                rotation=st.slider("Rotation", 0.0, 360.0, current.rotation, key=f"turn{key}"),
-                z_order=int(
-                    st.number_input(
-                        "Order (higher is in front)", value=current.z_order, key=f"z{key}"
-                    )
-                ),
-            )
-            if st.button("Remove this bollard"):
-                del changed[chosen]
-        if len(placements) >= 2:
-            count = int(st.number_input("Bollards in a row", 2, 20, len(placements)))
-            if st.button("Space evenly", help="From the leftmost to the rightmost bollard."):
-                ends = sorted(placements, key=lambda p: p.x)
-                changed = spaced_evenly(photo_camera(photo, scene), ends[0], ends[-1], count)
-        changed_scene = scene_controls(scene, str(photo.id))
+        changed = bollard_controls(placements, chosen, photo)
+        gap = st.number_input(
+            "Widest gap (inches)",
+            24.0,
+            72.0,
+            round(scene.clear_gap / INCH, 1),
+            1.0,
+            help="Narrow enough to stop cars and side-by-sides (about 50 inches wide), "
+            "wide enough for bicycles and wheelchairs (36 inches).",
+        )
+        changed_scene = replace(scene, clear_gap=round(gap * INCH, 5))
+        if st.button(
+            "Suggest positions",
+            help="A row across the paved ground nearest the sign, with no gap wider than this.",
+        ):
+            try:
+                changed = suggested_row(database, photo)
+            except WalkingPathError as exc:
+                st.warning(str(exc))
+        if len(placements) >= 2 and st.button(
+            "Space evenly",
+            help="From the leftmost to the rightmost bollard, with no gap wider than this.",
+        ):
+            ends = sorted(placements, key=lambda p: p.x)
+            camera = photo_camera(photo, scene)
+            changed = spaced_by_gap(camera, ends[0], ends[-1], model, changed_scene.clear_gap)
+        if label is Surface.UNPAVED:
+            st.caption("The sign is by unpaved ground, so bollards go on paved ground only.")
+        changed_scene = scene_controls(changed_scene, str(photo.id))
         if st.button("Render", type="primary", disabled=not placements):
             with st.spinner("Rendering. New positions take about 10 seconds each."):
                 render_photo(database, photo)
             st.success("Done. See the Compare tab.")
     with picture:
+        sizes = sizes_toggle("sizes-bollards")
         base = shown_file(files.inpainted) or shown_original(photo)
-        spots = pick(
-            with_outlines(base, photo_camera(photo, scene), model, placements), f"place-{photo.id}"
-        )
+        camera = photo_camera(photo, scene)
+        shown = with_outlines(base, camera, model, placements)
+        if sizes:
+            shown = with_sizes(shown, measures_of(database, photo, files), photo.width)
+        spots = pick(shown, f"place-{photo.id}")
     if spots:
         x, y = spots[0]
         if y <= scene.horizon:
             st.warning("A bollard can't stand above the horizon, the blue line.")
+        elif not allowed(files.surfaces(), label, (x * photo.width, y * photo.height)):
+            st.warning(
+                "That's unpaved ground. This sign is by gravel or packed earth, so bollards "
+                "go on the nearest paved ground."
+            )
         elif chosen >= 0:
             changed[chosen] = replace(changed[chosen], x=x, y=y)
         else:
             changed.append(Placement(x, y))
-    if changed != placements or changed_scene != scene:
+    if (
+        changed != placements
+        or changed_scene != scene
+        or model.name != photo_model(database, photo).name
+    ):
         save_composition(database, photo, changed_scene, changed, model)
         st.rerun()
+
+
+def show_map(database: Database) -> None:
+    """Show the map of the photographs, made again if asked."""
+    path = output_dir() / "map" / "index.html"
+    if st.button("Update map", key="update-map-page"):
+        st.success(map_photos(review_url=app_url()))
+    if not path.exists():
+        st.info("No map yet. Press 'Update map'.")
+        return
+    st.caption("Click a photograph's marker, then 'Open in review app'.")
+    st.iframe(path, height=720)
+
+
+def app_url() -> str | None:
+    """Return the address this app was opened at, for the map to link back to."""
+    if get_settings().get("review_url"):
+        return None
+    try:
+        url = st.context.url
+    except (AttributeError, RuntimeError):  # pragma: no cover - older Streamlit
+        return None
+    if not url:
+        return None
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else None
 
 
 def sidebar(database: Database, photo: Photograph, files: PhotoFiles) -> None:
@@ -238,7 +422,8 @@ def sidebar(database: Database, photo: Photograph, files: PhotoFiles) -> None:
         except WalkingPathError as exc:
             st.error(str(exc))
     if st.button("Update map"):
-        st.success(map_photos())
+        st.success(map_photos(review_url=app_url()))
+    st.link_button("Open the map in a new tab", "./?page=Map")
     st.caption("Processed pictures are proposals. They don't show existing conditions.")
 
 
@@ -267,15 +452,18 @@ def main() -> None:
             with st.sidebar:
                 sidebar(database, photo, files)
             # Not st.tabs, which would run, and draw, every page each time.
+            asked = st.query_params.get("page", "")
             page = st.segmented_control(
-                "Page", ["Compare", "Signs", "Bollards"], default="Compare", key="page"
+                "Page", PAGES, default=asked if asked in PAGES else "Compare", key="page"
             )
             if page == "Signs":
                 edit_signs(database, photo, files)
             elif page == "Bollards":
                 edit_bollards(database, photo, files)
+            elif page == "Map":
+                show_map(database)
             else:
-                compare(photo, files)
+                compare(database, photo, files)
         except (WalkingPathError, OSError) as exc:
             st.error(str(exc))
 

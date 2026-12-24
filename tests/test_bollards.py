@@ -3,6 +3,7 @@
 import json
 import math
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,10 +16,17 @@ from tests.photo_factory import make_photo
 from walkingpath_mapping import blender
 from walkingpath_mapping.blender import render_bollards
 from walkingpath_mapping.bollards import (
+    CLEAR_GAP,
+    INCH,
+    SOURCE4_4536RT,
     TRAFFICGUARD_RP3504,
+    BollardKind,
     Light,
+    collapsed_extent,
+    configured_gap,
     configured_model,
     render_job,
+    row_count,
 )
 from walkingpath_mapping.camera import HORIZON, Camera, estimate_horizon, focal_length
 from walkingpath_mapping.errors import WalkingPathError
@@ -115,11 +123,65 @@ def test_impossible_positions(foot: tuple[float, float], message: str) -> None:
 
 
 def test_configured_model() -> None:
-    assert configured_model(None) == TRAFFICGUARD_RP3504
+    assert configured_model(None) == SOURCE4_4536RT
+    assert configured_model({"model": "RP3504"}) == TRAFFICGUARD_RP3504
+    assert configured_model({"MODEL": "TrafficGuard RP3504"}) == TRAFFICGUARD_RP3504
     assert configured_model({"height": 1.0}).height == 1.0
-    for wrong in ({"length": 1}, {"height": 0}):
+    assert configured_model({"kind": "fold-down"}).kind is BollardKind.FOLD_DOWN
+    for wrong in ({"length": 1}, {"height": 0}, {"model": "nope"}, {"kind": "sideways"}):
         with pytest.raises(WalkingPathError):
             configured_model(wrong)
+
+
+def test_a_picture_keeps_its_model() -> None:
+    changed = {"height": 1.0, "clear_gap": 1.0}
+    # Another catalogue model comes without the changes, which are for the configured one.
+    assert configured_model(changed, "TrafficGuard RP3504") == TRAFFICGUARD_RP3504
+    assert configured_model(changed, "Source 4 4536RT").height == 1.0
+    # A name that isn't in the catalogue was made with settings: use the settings.
+    assert configured_model(changed, "Custom").height == 1.0
+
+
+def test_clear_gap() -> None:
+    assert configured_gap(None) == CLEAR_GAP == pytest.approx(1.2192)
+    assert configured_gap({"clear_gap": 1.0}) == 1.0
+    for wrong in ({"clear_gap": "wide"}, {"clear_gap": 0}):
+        with pytest.raises(WalkingPathError):
+            configured_gap(wrong)
+
+
+def test_row_count() -> None:
+    diameter = 4.5 * INCH
+    # Two bollards 48 inches apart (face to face) need nothing between them.
+    assert row_count(CLEAR_GAP + diameter, CLEAR_GAP, diameter) == 2
+    assert row_count(CLEAR_GAP + diameter + 0.01, CLEAR_GAP, diameter) == 3
+    assert row_count(0.1, CLEAR_GAP, diameter) == 2
+    # A 12 foot road, edge to edge, needs four.
+    span = 144 * INCH - diameter
+    count = row_count(span, CLEAR_GAP, diameter)
+    assert count == 4
+    assert span / (count - 1) - diameter <= CLEAR_GAP
+
+
+def test_collapsed_bollards_are_low() -> None:
+    standing = render_job(SOURCE4_4536RT, CAMERA, Light(), (500, 900))
+    lowered = render_job(SOURCE4_4536RT, CAMERA, Light(), (500, 900), collapsed=True)
+    folding = replace(SOURCE4_4536RT, kind=BollardKind.FOLD_DOWN)
+    folded = render_job(folding, CAMERA, Light(), (500, 900), collapsed=True, rotation=90)
+
+    def tall(job: dict[str, Any]) -> int:
+        _, top, _, bottom = job["regions"]["body"]
+        return int(bottom - top)
+
+    assert tall(lowered) < tall(folded) < tall(standing)
+    assert lowered["collapsed"]
+    assert not standing["collapsed"]
+    # Folded at 90 degrees, it lies to the left of its foot.
+    assert folded["regions"]["body"][0] < standing["regions"]["body"][0] - 50
+    assert collapsed_extent(SOURCE4_4536RT, 1, 0) == (0, 0)
+    across, away = collapsed_extent(folding, 1, 0)
+    assert across == pytest.approx(0)
+    assert away == pytest.approx(SOURCE4_4536RT.height)
 
 
 def test_renders_are_cached(fake_blender: Path, tmp_path: Path, monkeypatch: Any) -> None:
@@ -154,5 +216,5 @@ def test_blender_command(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_preview(run_cli: RunCli, fake_blender: Path, tmp_path: Path) -> None:
-    assert "TrafficGuard RP3504" in run_cli(["bollards", "preview"])
+    assert "Source 4 4536RT" in run_cli(["bollards", "preview"])
     assert (tmp_path / "output" / "previews" / "bollard.png").exists()

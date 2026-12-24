@@ -9,7 +9,7 @@ from walkingpath_mapping.detection import LocalSignModels
 from walkingpath_mapping.errors import WalkingPathError
 from walkingpath_mapping.inpainting import lama_fill, telea_fill
 from walkingpath_mapping.project import project_database, work_dir
-from walkingpath_mapping.signs import Inpainter, process_photo
+from walkingpath_mapping.signs import Inpainter, process_photo, process_surface
 
 app = App(name="signs", help="Remove regulatory signs from the photographs.")
 
@@ -62,3 +62,30 @@ def process(
     if failures:
         raise WalkingPathError("Some photographs failed.\n" + "\n".join(failures))
     return f"Processed {processed} photographs; {skipped} were already up to date."
+
+
+@app.command
+def surface(photo: str | None = None, *, redetect: bool = False) -> str:
+    """Find only the road surface: paved or unpaved, and which the sign stands by.
+
+    ``process`` does this too. Surfaces corrected by hand are kept.
+
+    Parameters
+    ----------
+    photo
+        File name or id of one photograph. Defaults to all of them.
+    redetect
+        Find the surface again, replacing hand-corrected masks and labels.
+    """
+    device = get_settings().get("device", "cpu")
+    models = cache(lambda: LocalSignModels(device))
+    found = []
+    with project_database() as database:
+        photographs = [database.photograph(photo)] if photo else database.photographs()
+        if not photographs:
+            raise WalkingPathError("No photographs. Run 'walkpath photos index' first.")
+        for item in photographs:
+            process_surface(database, item, work_dir(), models=models, redetect=redetect)
+            label = (database.surface(item.id) or {}).get("label", "unknown")
+            found.append(f"{item.filename}: {label}")
+    return "\n".join(found)

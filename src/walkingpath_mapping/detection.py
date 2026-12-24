@@ -1,4 +1,7 @@
-"""Find signs and their posts with Grounding DINO and SAM 2 (see ADR 0018)."""
+"""Find signs and their posts with Grounding DINO and SAM 2 (see ADR 0018).
+
+The same models find the road surface (see ``surface.py``).
+"""
 
 import json
 from dataclasses import asdict, dataclass
@@ -38,8 +41,13 @@ class Detection:
 class SignModels(Protocol):
     """The AI models, behind an interface so tests don't need them."""
 
-    def detect(self, image: Image.Image) -> list[Detection]:
-        """Return every sign and post found."""
+    def detect(self, image: Image.Image, prompt: str = PROMPT) -> list[Detection]:
+        """Return everything found that the prompt names: by default, signs and posts."""
+
+    def detect_words(
+        self, image: Image.Image, words: tuple[str, ...], threshold: float
+    ) -> list[Detection]:
+        """Return areas that match one of the words, each labelled with its best word."""
 
     def segment(self, image: Image.Image, boxes: list[Box]) -> list[Mask]:
         """Return the mask of the object in each box."""
@@ -154,13 +162,13 @@ class LocalSignModels:  # pragma: no cover - needs the ai extra and model downlo
             transformers.Sam2Model.from_pretrained(name, revision=revision).to(device).eval()
         )
 
-    def detect(self, image: Image.Image) -> list[Detection]:
-        """Return every sign and post found."""
+    def detect(self, image: Image.Image, prompt: str = PROMPT) -> list[Detection]:
+        """Return everything found that the prompt names: by default, signs and posts."""
         # The model works at this size anyway; shrinking first saves time and memory.
         small = image.copy()
         small.thumbnail((1333, 1333))
         scale = image.width / small.width
-        inputs = self.detect_inputs(images=small, text=PROMPT, return_tensors="pt").to(self.device)
+        inputs = self.detect_inputs(images=small, text=prompt, return_tensors="pt").to(self.device)
         with self.torch.inference_mode():
             outputs = self.detector(**inputs)
         result = self.detect_inputs.post_process_grounded_object_detection(
@@ -176,6 +184,41 @@ class LocalSignModels:  # pragma: no cover - needs the ai extra and model downlo
                 result["text_labels"], result["scores"], result["boxes"], strict=True
             )
         ]
+
+    def detect_words(
+        self, image: Image.Image, words: tuple[str, ...], threshold: float
+    ) -> list[Detection]:
+        """Return areas that match one of the words, each labelled with its best word.
+
+        The model scores every token of the prompt for every box; the word whose tokens
+        score highest on average names the box.
+        """
+        small = image.copy()
+        small.thumbnail((1333, 1333))
+        prompt = ". ".join(words) + "."
+        inputs = self.detect_inputs(images=small, text=prompt, return_tensors="pt").to(self.device)
+        with self.torch.inference_mode():
+            outputs = self.detector(**inputs)
+        tokens = inputs.input_ids[0].tolist()
+        spans = []
+        for word in words:
+            ids = self.detect_inputs.tokenizer(word, add_special_tokens=False).input_ids
+            start = next(i for i in range(len(tokens)) if tokens[i : i + len(ids)] == ids)
+            spans.append(slice(start, start + len(ids)))
+        probabilities = outputs.logits.sigmoid()[0]
+        scores = self.torch.stack([probabilities[:, s].mean(dim=1) for s in spans], dim=1)
+        best, which = scores.max(dim=1)
+        found = []
+        for query in self.torch.nonzero(best >= threshold).flatten().tolist():
+            cx, cy, w, h = outputs.pred_boxes[0, query].tolist()
+            box = (
+                max(0.0, (cx - w / 2) * image.width),
+                max(0.0, (cy - h / 2) * image.height),
+                min(float(image.width), (cx + w / 2) * image.width),
+                min(float(image.height), (cy + h / 2) * image.height),
+            )
+            found.append(Detection(words[which[query]], round(float(best[query]), 3), box))
+        return sorted(found, key=lambda d: d.score, reverse=True)
 
     def segment(self, image: Image.Image, boxes: list[Box]) -> list[Mask]:
         """Return the mask of the object in each box."""
