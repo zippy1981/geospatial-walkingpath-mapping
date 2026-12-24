@@ -63,6 +63,20 @@ def test_new_jersey_aerial_photos_are_the_first_basemap(tmp_path: Path) -> None:
     assert first < html.index(NJ_TILES) < html.index("USGSImageryOnly")
 
 
+def test_descriptions_are_shown_and_credited(run_cli: RunCli, tmp_path: Path) -> None:
+    make_photo(tmp_path / "photos" / "a.jpg")
+    run_cli(["photos", "index"])
+    destination = tmp_path / "map.html"
+    with project_database() as database:
+        photographs = database.photographs()
+        build_map(photographs, destination)
+        assert "OpenStreetMap" not in destination.read_text(encoding="utf-8")
+        build_map(photographs, destination, descriptions={photographs[0].id: "End of Elm & Oak"})
+    html = destination.read_text(encoding="utf-8")
+    assert "End of Elm &amp; Oak" in html
+    assert "OpenStreetMap contributors" in html
+
+
 def test_empty_map(run_cli: RunCli) -> None:
     assert run_cli(["photos", "map"]).startswith("Mapped 0 of 0")
 

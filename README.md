@@ -15,6 +15,7 @@ After the [development setup](#development-setup):
 ```sh
 walkpath photos download                 # get the photos
 walkpath photos index                    # read their positions
+walkpath photos describe                 # name where each was taken, from OpenStreetMap
 walkpath signs process                   # remove the signs, find the road and wooden posts
 walkpath bollards suggest 3              # a row of bollards on paved ground
 walkpath review                          # place bollards, correct and approve
@@ -29,7 +30,7 @@ What each step needs:
 
 | Step | Needs |
 | ---- | ----- |
-| Photos and map | nothing extra |
+| Photos and map | nothing extra; describing them needs an internet connection once |
 | Signs | the `ai` extra, about 1 GB of models, 4 GB of free memory |
 | Bollards | the `render` extra (Python 3.13 only), or Blender 5 |
 | Review | the `review` extra |
@@ -70,6 +71,7 @@ walkpath photos download
 walkpath photos index     # read EXIF metadata into work/walkpath.db; originals are never modified
 walkpath photos list      # what was found
 walkpath photos status    # how many photos are at each step
+walkpath photos describe  # name where each photo was taken from the streets and paths around it
 walkpath photos map       # draw output/map/index.html; open it in a browser
 ```
 
@@ -77,6 +79,15 @@ Photos without a usable GPS position are indexed, but won't appear on the map.
 The map opens on New Jersey's 1 ft aerial photos from 2020 (credit: NJ Office of GIS); the
 USGS aerial photos and topographic map are in its layer list, for places outside New Jersey.
 `settings.example.toml` shows the settings you can change; copy it to `settings.toml`.
+
+`walkpath photos describe` names each photo by where it was taken, such as "Entrance to the
+dirt footpath from Wadsworth Terrace at Union Avenue North, looking south". It uses the
+streets and paths from OpenStreetMap around the photos' GPS positions, and the compass
+direction the phone recorded. The streets are downloaded once into `work/streets.json`;
+`--refresh` downloads them again. The descriptions name the photos in the review app and on
+the map. Correct one in the review app, and describing again keeps it unless you pass
+`--redescribe`. Street and path data © OpenStreetMap contributors, under the
+[ODbL](https://www.openstreetmap.org/copyright).
 
 ## Removing the signs
 
@@ -193,7 +204,11 @@ python -m pip install -e '.[review]'    # once
 walkpath review
 ```
 
-The review app shows each photo next to its result, and lets you:
+The review app lists the photos by where they were taken, shows each next to its result, and
+lets you:
+
+- **Where it was taken:** correct the photo's description, or describe every photo from the
+  map;
 
 - **Signs:** correct what gets removed by dragging lines and rectangles on the picture, then
   remove the signs again. Correct the paved and unpaved ground the same way, and what the
@@ -285,6 +300,7 @@ src/walkingpath_mapping/
 ├── sizes.py            # estimated sizes, drawn over a picture
 ├── surface.py          # paved and unpaved ground
 ├── mapping.py          # Folium map
+├── places.py           # describes where a photo was taken, from OpenStreetMap streets
 ├── metadata.py         # EXIF metadata, read-only
 ├── project.py          # locations of generated files
 ├── gimp_export.py      # runs GIMP
