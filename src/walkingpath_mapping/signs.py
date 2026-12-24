@@ -49,6 +49,11 @@ class PhotoFiles:
         return self.directory / f"mask-{kind.value}.png"
 
     @property
+    def foreground(self) -> Path:
+        """Optional mask of things that stay in front of the bollards."""
+        return self.directory / "mask-foreground.png"
+
+    @property
     def detections(self) -> Path:
         return self.directory / "detections.json"
 

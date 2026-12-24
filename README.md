@@ -75,6 +75,23 @@ flush with the ground when the bollard is out. It is drawn to scale with
 walkpath bollards preview    # draws output/previews/bollard.png, to check that it works
 ```
 
+## Placing bollards
+
+Give the foot of each bollard as fractions of the photo's width and height, from the top
+left corner:
+
+```sh
+walkpath bollards place PXL_20261223_122229756.jpg 0.35 0.72 0.65 0.72
+walkpath bollards place 3 0.2 0.8 0.8 0.8 --count 4    # 4 in a row, evenly spaced
+walkpath bollards render                               # draw every picture again
+```
+
+The pictures are saved in `output/previews/`, labelled "Proposed visualization". If the
+bollards look too large or too small, correct `--horizon` (the height of the horizon, as a
+fraction from the top) or `--eye-height` (how high the camera was held, in meters). To keep
+something in front of the bollards, such as a tree, paint it white in a black image of the
+same size and save that as `work/photos/<photo>/mask-foreground.png`.
+
 ## Development setup
 
 You need Python 3.12 or newer (3.13 is the default; see `.python-version`). Always
@@ -120,6 +137,7 @@ src/walkingpath_mapping/
 ├── blender_scene.py    # the 3D scene, runs inside Blender
 ├── bollards.py         # the bollard product and its render jobs
 ├── camera.py           # perspective of a photograph
+├── composition.py      # combines photo and bollards
 ├── database.py         # SQLite project database
 ├── detection.py        # find and outline signs
 ├── images.py           # image and mask files
