@@ -233,7 +233,9 @@ def process_photo(
     edited = masks_exist and database.has_edited_masks(photo.id, [k.value for k in MaskType])
     current = masks_exist and files.finished("detection", detection_key(photo))
     detect = redetect or not (edited or current)
-    surface = surface_needed(database, photo, files, redetect)
+    # Hand-edited masks only need inpainting, which works without the models; the
+    # surface is found with "walkpath signs surface" or in the review app instead.
+    surface = (detect or not edited) and surface_needed(database, photo, files, redetect)
     inpainted = (
         not detect
         and files.inpainted.exists()
