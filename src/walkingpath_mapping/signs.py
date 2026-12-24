@@ -24,11 +24,21 @@ from walkingpath_mapping.detection import (
 )
 from walkingpath_mapping.images import Mask, load_mask, open_upright, save_mask
 from walkingpath_mapping.inpainting import LAMA, Fill, inpaint
+from walkingpath_mapping.surface import (
+    SURFACE_THRESHOLD,
+    SURFACE_WORDS,
+    Surface,
+    Surfaces,
+    classify,
+    find_surfaces,
+    sign_foot,
+)
 
 type Inpainter = Literal["lama", "telea"]
 # Increase when a change to the code should make existing results be redone.
 DETECTION_VERSION = 1
 INPAINTING_VERSION = 1
+SURFACE_VERSION = 1
 
 
 class MaskType(StrEnum):
@@ -47,6 +57,17 @@ class PhotoFiles:
 
     def mask(self, kind: MaskType) -> Path:
         return self.directory / f"mask-{kind.value}.png"
+
+    def surface(self, kind: Surface) -> Path:
+        """The mask of the paved, or the unpaved, ground."""
+        return self.directory / f"mask-{kind.value}.png"
+
+    def surfaces(self) -> Surfaces | None:
+        """Return the paved and unpaved masks, if they were made."""
+        paths = [self.surface(kind) for kind in (Surface.PAVED, Surface.UNPAVED)]
+        if not all(path.exists() for path in paths):
+            return None
+        return Surfaces(load_mask(paths[0]), load_mask(paths[1]))
 
     @property
     def foreground(self) -> Path:
@@ -94,6 +115,16 @@ def detection_key(photo: Photograph) -> str:
     return _key(DETECTION_VERSION, photo.checksum, DETECTOR, SEGMENTER, PROMPT, THRESHOLD)
 
 
+def surface_key(photo: Photograph) -> str:
+    """Identify everything the surface masks depend on."""
+    return _key(
+        SURFACE_VERSION, photo.checksum, DETECTOR, SEGMENTER, SURFACE_WORDS, SURFACE_THRESHOLD
+    )
+
+
+SURFACE_MASKS = (Surface.PAVED.value, Surface.UNPAVED.value)
+
+
 def inpainting_key(photo: Photograph, files: PhotoFiles, inpainter: Inpainter) -> str:
     """Identify everything the inpainted photograph depends on, including edited masks."""
     masks = [hashlib.sha256(files.mask(kind).read_bytes()).hexdigest() for kind in MaskType]
@@ -133,6 +164,45 @@ def detect_signs(
     files.finish("detection", detection_key(photo))
 
 
+def classify_surface(database: Database, photo: Photograph, files: PhotoFiles) -> Surface:
+    """Decide again, from the current masks, what the road by the sign is made of."""
+    surfaces = files.surfaces()
+    if surfaces is None:
+        return Surface.UNKNOWN
+    face, post = (files.mask(kind) for kind in (MaskType.FACE, MaskType.POST))
+    foot = sign_foot(load_mask(face), load_mask(post)) if face.exists() and post.exists() else None
+    label, score = classify(surfaces, foot)
+    database.save_surface(photo.id, label.value, score)
+    return label
+
+
+def detect_surface(
+    database: Database, photo: Photograph, files: PhotoFiles, models: Callable[[], SignModels]
+) -> None:
+    """Find the paved and unpaved ground, and what the sign stands by."""
+    image = open_upright(Path(photo.source_path))
+    _, surfaces = find_surfaces(image, models())
+    files.directory.mkdir(parents=True, exist_ok=True)
+    for kind, mask in ((Surface.PAVED, surfaces.paved), (Surface.UNPAVED, surfaces.unpaved)):
+        save_mask(mask, files.surface(kind))
+        database.record_mask(photo.id, kind.value, files.surface(kind))
+    classify_surface(database, photo, files)
+    files.finish("surface", surface_key(photo))
+
+
+def surface_needed(
+    database: Database, photo: Photograph, files: PhotoFiles, redetect: bool
+) -> bool:
+    """Whether the surface has to be found: it is out of date and wasn't corrected by hand."""
+    if redetect:
+        return True
+    corrected = database.has_edited_masks(photo.id, SURFACE_MASKS) or bool(
+        (database.surface(photo.id) or {}).get("edited")
+    )
+    current = files.surfaces() is not None and files.finished("surface", surface_key(photo))
+    return not (corrected or current)
+
+
 def inpaint_signs(photo: Photograph, files: PhotoFiles, fill: Fill, inpainter: Inpainter) -> None:
     """Fill the masked parts of a photograph."""
     image = open_upright(Path(photo.source_path))
@@ -160,21 +230,51 @@ def process_photo(
     """
     files = photo_files(photo, work)
     masks_exist = all(files.mask(kind).exists() for kind in MaskType)
-    edited = masks_exist and database.has_edited_masks(photo.id)
+    edited = masks_exist and database.has_edited_masks(photo.id, [k.value for k in MaskType])
     current = masks_exist and files.finished("detection", detection_key(photo))
     detect = redetect or not (edited or current)
-    if (
+    # Hand-edited masks only need inpainting, which works without the models; the
+    # surface is found with "walkpath signs surface" or in the review app instead.
+    surface = (detect or not edited) and surface_needed(database, photo, files, redetect)
+    inpainted = (
         not detect
         and files.inpainted.exists()
         and files.finished("inpainting", inpainting_key(photo, files, inpainter))
-    ):
+    )
+    if inpainted and not surface:
         if photo.processing_status in (Status.PROCESSING, Status.FAILED):
             database.set_status(photo.id, Status.AWAITING_REVIEW)
         return False
     versions = {"detector": DETECTOR, "segmenter": SEGMENTER, "inpainter": inpainter, "lama": LAMA}
-    configuration = {"prompt": PROMPT, "threshold": THRESHOLD, "redetect": redetect}
+    configuration = {
+        "prompt": PROMPT,
+        "threshold": THRESHOLD,
+        "surface_words": SURFACE_WORDS,
+        "redetect": redetect,
+    }
     with database.processing_run(photo.id, versions, configuration):
         if detect:
             detect_signs(database, photo, files, models)
-        inpaint_signs(photo, files, fill(), inpainter)
+        if surface:
+            detect_surface(database, photo, files, models)
+        elif detect and not (database.surface(photo.id) or {}).get("edited"):
+            classify_surface(database, photo, files)  # the sign may have moved
+        if not inpainted:
+            inpaint_signs(photo, files, fill(), inpainter)
+    return True
+
+
+def process_surface(
+    database: Database,
+    photo: Photograph,
+    work: Path,
+    *,
+    models: Callable[[], SignModels],
+    redetect: bool = False,
+) -> bool:
+    """Find only the road surface, if it is out of date; return False if it wasn't."""
+    files = photo_files(photo, work)
+    if not surface_needed(database, photo, files, redetect):
+        return False
+    detect_surface(database, photo, files, models)
     return True

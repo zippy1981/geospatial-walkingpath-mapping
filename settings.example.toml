@@ -16,11 +16,19 @@
 # It can also be a command, such as GIMP in a container that can reach the output folder:
 # gimp = ["podman", "run", "--rm", "-v", "/path/to/output:/path/to/output:z", "my-gimp-image", "gimp-console-3.2"]
 
-# Where the map links to the review app.
+# Where the map links to the review app. Set it when the app is used from other computers,
+# for example "http://192.168.1.171:8501".
 # review_url = "http://localhost:8501"
 
-# Change the bollard. The defaults are the TrafficGuard RP3504; lengths are in meters.
+# The bollard. "4536RT" (Source 4 Industries, retractable; the default) or "RP3504"
+# (TrafficGuard, removable). Lengths are in meters.
 # [bollard]
+# model = "4536RT"
+# The widest gap between bollards: 48 inches stops cars and side-by-sides, not bicycles.
+# clear_gap = 1.2192
+# Any of these change the chosen model, to describe another product:
 # name = "TrafficGuard RP3506"
 # diameter = 0.168275
 # height = 0.9144
+# color = [0.905, 0.397, 0.0]   # linear RGB
+# kind = "removable"            # or "retractable", "fold-down"

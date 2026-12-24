@@ -1,6 +1,7 @@
 # 0019. Render a real bollard product to scale with Blender
 
-- **Status:** Accepted
+- **Status:** Accepted. The choice of product is superseded by
+  [0024](0024-a-catalogue-of-bollard-models.md).
 - **Date:** 2026-12-23
 
 ## Context

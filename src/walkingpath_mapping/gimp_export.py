@@ -66,6 +66,7 @@ def export_xcf(
                     "path": str(path),
                     "offset": layer.offset,
                     "opacity": layer.opacity,
+                    "visible": layer.visible,
                 }
             )
         partial, report = folder / "result.xcf", folder / "report.json"

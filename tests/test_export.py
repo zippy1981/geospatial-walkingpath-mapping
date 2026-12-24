@@ -34,6 +34,7 @@ for item in job["layers"]:
     groups.setdefault(item["group"], []).insert(0, item["name"])
 tree = [[g, n] for g, n in reversed(groups.items())] + ["Original Photograph"]
 Path(job["output"]).write_bytes(b"gimp xcf")
+Path(__file__).with_name("last-job.json").write_text(json.dumps(job))
 Path(job["report"]).write_text(json.dumps({"size": SIZE, "layers": tree}))
 """
 
@@ -83,6 +84,12 @@ def test_export_approved_photographs(
     Image.new("RGB", (600, 800), "blue").save(files.inpainted)
 
     assert run_cli(["export", "xcf"]).startswith("Exported 1 GIMP files")
+    job = json.loads((tmp_path / "last-job.json").read_text())
+    shown = {(item["group"], item["name"]): item["visible"] for item in job["layers"]}
+    assert shown[("Bollards", "Bollard 01")]
+    assert not shown[("Collapsed Bollards", "Collapsed Bollard 01")]
+    assert not shown[("Collapsed Bollard Shadows", "Collapsed Cast Shadow 01")]
+    assert not shown[("Annotations", "Estimated Sizes")]
 
     assert [p.stem for p in (tmp_path / "output" / "gimp").iterdir()] == [photo.stem]
     with project_database() as database:
@@ -91,6 +98,7 @@ def test_export_approved_photographs(
     html = (tmp_path / "output" / "map" / "index.html").read_text(encoding="utf-8")
     assert f"../gimp/{photo.stem}.xcf" in html
     assert f"../previews/{photo.stem}.jpg" in html
+    assert f"../previews/{photo.stem}-collapsed.jpg" in html
 
 
 def test_unexpected_result_keeps_the_old_file(tmp_path: Path) -> None:

@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime
@@ -88,7 +88,15 @@ CREATE TABLE IF NOT EXISTS bollard_placements (
     y REAL NOT NULL,
     scale REAL NOT NULL,
     rotation REAL NOT NULL,
-    z_order INTEGER NOT NULL
+    z_order INTEGER NOT NULL,
+    collapsed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS surfaces (
+    photograph_id INTEGER PRIMARY KEY REFERENCES photographs (id),
+    label TEXT NOT NULL,
+    score REAL NOT NULL,
+    edited INTEGER NOT NULL,
+    created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS exports (
     id INTEGER PRIMARY KEY,
@@ -100,6 +108,8 @@ CREATE TABLE IF NOT EXISTS exports (
 """
 
 _METADATA_COLUMNS = tuple(field.name for field in fields(PhotoMetadata))
+# Columns added after a table was first created: table, column and its definition.
+_ADDED_COLUMNS = [("bollard_placements", "collapsed", "INTEGER NOT NULL DEFAULT 0")]
 
 
 class Database:
@@ -110,6 +120,11 @@ class Database:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executescript(SCHEMA)
+        for table, column, definition in _ADDED_COLUMNS:
+            existing = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if column not in existing:
+                with connection:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def save_metadata(self, metadata: PhotoMetadata) -> Literal["added", "updated", "unchanged"]:
         """Record a photograph, returning to the first status if its content changed."""
@@ -191,17 +206,39 @@ class Database:
                 (photograph_id, mask_type, str(path), edited, _now(), photograph_id, mask_type),
             )
 
-    def has_edited_masks(self, photograph_id: int) -> bool:
-        """Whether the newest revision of any of the photograph's masks was made by hand."""
+    def has_edited_masks(self, photograph_id: int, mask_types: Iterable[str] | None = None) -> bool:
+        """Whether the newest revision of any of the photograph's masks was made by hand.
+
+        ``mask_types`` limits the question to those kinds of mask.
+        """
+        kinds = None if mask_types is None else list(mask_types)
+        only = "" if kinds is None else f" AND mask_type IN ({', '.join('?' * len(kinds))})"
         row = self.connection.execute(
-            """
-            SELECT MAX(edited) FROM masks AS m WHERE photograph_id = ? AND revision =
+            f"""
+            SELECT MAX(edited) FROM masks AS m WHERE photograph_id = ?{only} AND revision =
                 (SELECT MAX(revision) FROM masks
                  WHERE photograph_id = m.photograph_id AND mask_type = m.mask_type)
             """,
-            (photograph_id,),
+            (photograph_id, *(kinds or [])),
         ).fetchone()
         return bool(row[0])
+
+    def surface(self, photograph_id: int) -> dict[str, Any] | None:
+        """Return what the sign stands on, if that was found or set."""
+        row = self.connection.execute(
+            "SELECT label, score, edited FROM surfaces WHERE photograph_id = ?", (photograph_id,)
+        ).fetchone()
+        return {**dict(row), "edited": bool(row["edited"])} if row else None
+
+    def save_surface(
+        self, photograph_id: int, label: str, score: float, *, edited: bool = False
+    ) -> None:
+        """Record what the sign stands on."""
+        with self.connection:
+            self.connection.execute(
+                "INSERT OR REPLACE INTO surfaces VALUES (?, ?, ?, ?, ?)",
+                (photograph_id, label, score, edited, _now()),
+            )
 
     def scene(self, photograph_id: int) -> dict[str, Any] | None:
         """Return the settings shared by a photograph's bollards, if they were saved."""
@@ -214,12 +251,20 @@ class Database:
         """Return the position of each of a photograph's bollards."""
         rows = self.connection.execute(
             """
-            SELECT x, y, scale, rotation, z_order FROM bollard_placements
+            SELECT x, y, scale, rotation, z_order, collapsed FROM bollard_placements
             WHERE photograph_id = ? ORDER BY id
             """,
             (photograph_id,),
         )
-        return [dict(row) for row in rows]
+        return [{**dict(row), "collapsed": bool(row["collapsed"])} for row in rows]
+
+    def bollard_model(self, photograph_id: int) -> str | None:
+        """Return the name of the bollard model a photograph's bollards were placed as."""
+        row = self.connection.execute(
+            "SELECT bollard_model FROM bollard_placements WHERE photograph_id = ? LIMIT 1",
+            (photograph_id,),
+        ).fetchone()
+        return str(row[0]) if row else None
 
     def save_composition(
         self,
@@ -239,8 +284,9 @@ class Database:
             self.connection.executemany(
                 """
                 INSERT INTO bollard_placements
-                    (photograph_id, bollard_model, x, y, scale, rotation, z_order)
-                VALUES (:photograph_id, :bollard_model, :x, :y, :scale, :rotation, :z_order)
+                    (photograph_id, bollard_model, x, y, scale, rotation, z_order, collapsed)
+                VALUES (:photograph_id, :bollard_model, :x, :y, :scale, :rotation, :z_order,
+                    :collapsed)
                 """,
                 [
                     {**p, "photograph_id": photograph_id, "bollard_model": bollard_model}

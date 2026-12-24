@@ -18,6 +18,7 @@ SHADOW_SIZE = 360  # pixels
 BODY_SAMPLES = 32
 SHADOW_SAMPLES = 24
 SKY_COLOR = (0.9, 0.95, 1.0)
+FLUSH_LID = 0.004  # meters above the ground; the same as in bollards.py
 
 
 def material(name: str, color: list[float], roughness: float, metallic: float) -> Any:
@@ -45,9 +46,17 @@ def cylinder(name: str, radius: float, bottom: float, top: float, bevel: float) 
     return result
 
 
-def build_bollard(model: dict[str, Any]) -> list[Any]:
-    """Model the visible part of the bollard, standing on the ground at the origin."""
+def build_bollard(model: dict[str, Any], collapsed: bool) -> list[Any]:
+    """Model the visible part of the bollard, with its foot at the origin.
+
+    Lowered or lifted out, only its flush steel lid shows. Folded down, it lies along +Y.
+    """
     radius, height = model["diameter"] / 2, model["height"]
+    if collapsed and model["kind"] != "fold-down":
+        steel = material("Steel", [0.55, 0.56, 0.57], 0.45, 1)
+        lid = cylinder("Flush lid", radius, 0, FLUSH_LID, FLUSH_LID / 4)
+        lid.data.materials.append(steel)
+        return [lid]
     paint = material("Powder coat", model["color"], 0.35, 0)
     # The lid is a separate part on top of the post.
     seam = height - model["lid_thickness"]
@@ -64,12 +73,20 @@ def render_bollard(job: dict[str, Any]) -> None:
     scene = bpy.context.scene
     camera, light, image = job["camera"], job["light"], job["image"]
 
-    parts = build_bollard(job["model"])
+    collapsed = job.get("collapsed", False)
+    parts = build_bollard(job["model"], collapsed)
+    # Moved, sized and turned together, around the foot.
+    holder = bpy.data.objects.new("Bollard", None)
+    scene.collection.objects.link(holder)
     for part in parts:
-        part.location.x, part.location.y = job["position"]
-        part.scale = (job["scale"],) * 3
-        part.location.z *= job["scale"]
-        part.rotation_euler.z = math.radians(job["rotation"])
+        part.parent = holder
+    holder.location = (*job["position"], 0)
+    holder.scale = (job["scale"],) * 3
+    holder.rotation_euler.z = math.radians(job["rotation"])
+    if collapsed and job["model"]["kind"] == "fold-down":
+        # Tipped over away from the camera, resting on its side.
+        holder.rotation_euler.x = -math.pi / 2
+        holder.location.z = job["model"]["diameter"] / 2 * job["scale"]
 
     # The camera stands at the origin of the ground plane, looking along +Y.
     lens = bpy.data.cameras.new("Camera")
