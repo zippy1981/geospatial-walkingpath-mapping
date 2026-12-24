@@ -36,6 +36,11 @@ ai = [
     "torchvision>=0.25",
     "transformers>=5.0",
 ]
+# The review app (ADR 0022).
+review = [
+    "streamlit>=1.50,<2",
+    "streamlit-image-coordinates>=0.4,<0.5",
+]
 # Rendering bollards without a separate Blender installation (ADR 0019).
 render = [
     "bpy>=5.0,<6; python_version == '3.13'",
@@ -52,6 +57,9 @@ Repository = "https://github.com/zippy1981/geospatial-walkingpath-mapping"
 test = [
     "pytest>=9.1",
     "pytest-cov>=7.1",
+    # The review app is tested too, so these repeat the review extra.
+    "streamlit>=1.50,<2",
+    "streamlit-image-coordinates>=0.4,<0.5",
 ]
 # mypy type-checks tests/, so linting needs the test dependencies as well.
 lint = [
@@ -84,7 +92,8 @@ filterwarnings = ["error"]
 [tool.coverage.run]
 branch = true
 # These run inside Blender and GIMP, in other processes.
-omit = ["*/blender_scene.py", "*/gimp_script.py"]
+# Streamlit runs the review page itself, so its tests don't register as coverage.
+omit = ["*/blender_scene.py", "*/gimp_script.py", "*/review_app.py"]
 source = ["walkingpath_mapping"]
 
 [tool.coverage.paths]
@@ -124,9 +133,9 @@ mypy_path = "src"
 # These folium plugins are not annotated.
 untyped_calls_exclude = ["folium.plugins"]
 
-# Dynaconf ships no type information.
+# These ship no type information.
 [[tool.mypy.overrides]]
-module = ["dynaconf", "dynaconf.*"]
+module = ["dynaconf", "dynaconf.*", "streamlit_image_coordinates"]
 ignore_missing_imports = true
 
 # Optional extras, which aren't installed where mypy runs.

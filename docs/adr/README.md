@@ -28,6 +28,7 @@ ADRs 0001–0013 were adopted from the sibling
 | [0019](0019-render-a-real-bollard-with-blender.md) | Render a real bollard product to scale with Blender | Accepted |
 | [0020](0020-composite-from-saved-parameters.md) | Rebuild every picture from saved parameters and separate layers | Accepted |
 | [0021](0021-write-gimp-files-with-gimp.md) | Let GIMP 3 itself write the layered files | Accepted |
+| [0022](0022-review-in-a-local-streamlit-app.md) | Review and correct pictures in a local Streamlit app | Accepted |
 
 ## Adding a new ADR
 

@@ -8,6 +8,43 @@ A Python app that will take photographs of the entrances to town-owned wooded la
 walking paths, and render improvements to them. It is packaged as one executable,
 **`walkpath`**, built with [Cyclopts](https://cyclopts.readthedocs.io/).
 
+## From photos to proposals
+
+After the [development setup](#development-setup):
+
+```sh
+walkpath photos download                 # get the photos
+walkpath photos index                    # read their positions
+walkpath signs process                   # remove the signs
+walkpath review                          # place bollards, correct and approve
+walkpath export xcf                      # save GIMP files
+walkpath photos map                      # draw the map
+```
+
+Every finished picture is labelled "Proposed visualization", because it doesn't show existing
+conditions. The original photos are never modified.
+
+What each step needs:
+
+| Step | Needs |
+| ---- | ----- |
+| Photos and map | nothing extra |
+| Signs | the `ai` extra, about 1 GB of models, 4 GB of free memory |
+| Bollards | the `render` extra (Python 3.13 only), or Blender 5 |
+| Review | the `review` extra |
+| GIMP files | GIMP 3 |
+
+On **Linux** and **Windows 11** with Python 3.13, this installs all of the extras (in
+PowerShell, too):
+
+```sh
+python -m pip install -e '.[ai,render,review]' --extra-index-url https://download.pytorch.org/whl/cpu
+```
+
+Get GIMP 3 from your Linux distribution, or on Windows with `winget install GIMP.GIMP.3`. If
+`walkpath` doesn't find it, or you use an installed Blender, set their locations as shown in
+`settings.example.toml`.
+
 ## Getting the photos
 
 The photos live in a Google Photos shared album and are never committed to this repository
@@ -92,6 +129,25 @@ fraction from the top) or `--eye-height` (how high the camera was held, in meter
 something in front of the bollards, such as a tree, paint it white in a black image of the
 same size and save that as `work/photos/<photo>/mask-foreground.png`.
 
+## Reviewing in the browser
+
+```sh
+python -m pip install -e '.[review]'    # once
+walkpath review
+```
+
+The review app shows each photo next to its result, and lets you:
+
+- **Signs:** correct what gets removed by dragging lines and rectangles on the picture, then
+  remove the signs again;
+- **Bollards:** click where a bollard should stand, move, resize, turn and space them, and
+  adjust the horizon, light and shadows;
+- approve or reject the result, export its GIMP file and update the map.
+
+Changes are saved at once. The app only accepts connections from your own computer
+([ADR 0022](docs/adr/0022-review-in-a-local-streamlit-app.md)). To use it from another
+computer on a trusted network, run `walkpath review --address 0.0.0.0`; the app has no login.
+
 ## GIMP files
 
 ```sh
@@ -155,6 +211,8 @@ src/walkingpath_mapping/
 ├── detection.py        # find and outline signs
 ├── images.py           # image and mask files
 ├── inpainting.py       # reconstruct the background
+├── review.py           # what the review app does to pictures
+├── review_app.py       # the review page, run by Streamlit
 ├── signs.py            # sign removal steps and their caching
 ├── mapping.py          # Folium map
 ├── metadata.py         # EXIF metadata, read-only
@@ -165,6 +223,7 @@ src/walkingpath_mapping/
 └── commands/
     ├── bollards.py     # `walkpath bollards ...`
     ├── export.py       # `walkpath export ...`
+    ├── review.py       # `walkpath review`
     ├── photos.py       # `walkpath photos ...`
     └── signs.py        # `walkpath signs ...`
 tests/                  # pytest suite (coverage gate: 90%)
