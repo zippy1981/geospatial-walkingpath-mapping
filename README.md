@@ -59,6 +59,22 @@ The first run downloads about 1 GB of models. The masks and the result are saved
 `work/photos/<photo>/`. Without the AI packages the signs can't be found automatically
 ([ADR 0018](docs/adr/0018-local-models-for-sign-removal.md)).
 
+## The bollard
+
+The bollard is a real product, the
+[TrafficGuard RP3504](https://www.trafficguard.net/hubfs/Spec%20Sheets/Round-Post-Key-Lock-Specifications.pdf):
+4.5 inches across, 36 inches high, yellow (RAL 1028), key-locked into a ground sleeve that is
+flush with the ground when the bollard is out. It is drawn to scale with
+[Blender](https://www.blender.org/)
+([ADR 0019](docs/adr/0019-render-a-real-bollard-with-blender.md)). Either:
+
+- on Python 3.13, run `python -m pip install -e '.[render]'`; or
+- install Blender 5 and set `blender` in `settings.toml` to its program file.
+
+```sh
+walkpath bollards preview    # draws output/previews/bollard.png, to check that it works
+```
+
 ## Development setup
 
 You need Python 3.12 or newer (3.13 is the default; see `.python-version`). Always
@@ -100,6 +116,10 @@ src/walkingpath_mapping/
 ├── cli.py              # root `walkpath` app; registers subcommand groups
 ├── config.py           # Dynaconf settings (settings.toml, .secrets.toml, DYNACONF_*)
 ├── errors.py           # expected failures, reported without a traceback
+├── blender.py          # runs Blender
+├── blender_scene.py    # the 3D scene, runs inside Blender
+├── bollards.py         # the bollard product and its render jobs
+├── camera.py           # perspective of a photograph
 ├── database.py         # SQLite project database
 ├── detection.py        # find and outline signs
 ├── images.py           # image and mask files
@@ -110,6 +130,7 @@ src/walkingpath_mapping/
 ├── project.py          # locations of generated files
 ├── google_photos.py    # shared album page parsing and photo downloads
 └── commands/
+    ├── bollards.py     # `walkpath bollards ...`
     ├── photos.py       # `walkpath photos ...`
     └── signs.py        # `walkpath signs ...`
 tests/                  # pytest suite (coverage gate: 90%)
