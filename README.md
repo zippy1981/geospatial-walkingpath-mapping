@@ -92,6 +92,19 @@ fraction from the top) or `--eye-height` (how high the camera was held, in meter
 something in front of the bollards, such as a tree, paint it white in a black image of the
 same size and save that as `work/photos/<photo>/mask-foreground.png`.
 
+## GIMP files
+
+```sh
+walkpath export xcf                                 # every approved photo
+walkpath export xcf PXL_20261223_122229756.jpg      # one photo, approved or not
+walkpath photos map                                 # the map then links to these files
+```
+
+Each file in `output/gimp/` has the untouched photo at the bottom, the version without signs
+above it, and every bollard and shadow in a layer of its own. This needs
+[GIMP 3](https://www.gimp.org/downloads/); GIMP 2 doesn't work
+([ADR 0021](docs/adr/0021-write-gimp-files-with-gimp.md)).
+
 ## Development setup
 
 You need Python 3.12 or newer (3.13 is the default; see `.python-version`). Always
@@ -146,9 +159,12 @@ src/walkingpath_mapping/
 ├── mapping.py          # Folium map
 ├── metadata.py         # EXIF metadata, read-only
 ├── project.py          # locations of generated files
+├── gimp_export.py      # runs GIMP
+├── gimp_script.py      # assembles the layers, runs inside GIMP
 ├── google_photos.py    # shared album page parsing and photo downloads
 └── commands/
     ├── bollards.py     # `walkpath bollards ...`
+    ├── export.py       # `walkpath export ...`
     ├── photos.py       # `walkpath photos ...`
     └── signs.py        # `walkpath signs ...`
 tests/                  # pytest suite (coverage gate: 90%)

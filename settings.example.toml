@@ -11,6 +11,11 @@
 # Blender's program file, if you don't use the "render" extra.
 # blender = "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"
 
+# GIMP 3's console program, if it isn't found by itself.
+# gimp = "C:/Program Files/GIMP 3/bin/gimp-console-3.2.exe"
+# It can also be a command, such as GIMP in a container that can reach the output folder:
+# gimp = ["podman", "run", "--rm", "-v", "/path/to/output:/path/to/output:z", "my-gimp-image", "gimp-console-3.2"]
+
 # Where the map links to the review app.
 # review_url = "http://localhost:8501"
 

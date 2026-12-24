@@ -90,6 +90,13 @@ CREATE TABLE IF NOT EXISTS bollard_placements (
     rotation REAL NOT NULL,
     z_order INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS exports (
+    id INTEGER PRIMARY KEY,
+    photograph_id INTEGER NOT NULL REFERENCES photographs (id),
+    xcf_path TEXT NOT NULL,
+    preview_path TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 _METADATA_COLUMNS = tuple(field.name for field in fields(PhotoMetadata))
@@ -239,6 +246,15 @@ class Database:
                     {**p, "photograph_id": photograph_id, "bollard_model": bollard_model}
                     for p in placements
                 ],
+            )
+
+    def record_export(self, photograph_id: int, xcf: Path, preview: Path) -> None:
+        """Record that a photograph's finished files were made."""
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO exports (photograph_id, xcf_path, preview_path, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (photograph_id, str(xcf), str(preview), _now()),
             )
 
     @contextmanager
