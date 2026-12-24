@@ -31,6 +31,7 @@ class PhotoMetadata:
     capture_datetime: str | None = None
     camera_make: str | None = None
     camera_model: str | None = None
+    heading: float | None = None  # degrees clockwise from north that the camera faced
 
 
 def find_jpegs(directory: Path) -> list[Path]:
@@ -85,6 +86,15 @@ def _capture_datetime(exif_ifd: dict[int, Any]) -> str | None:
     return f"{original[:10].replace(':', '-')}T{original[11:]}{offset}"
 
 
+def _heading(gps: dict[int, Any]) -> float | None:
+    """The camera's compass direction, magnetic or true as the phone recorded it."""
+    try:
+        heading = float(gps[ExifTags.GPS.GPSImgDirection])
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    return heading % 360 if math.isfinite(heading) else None
+
+
 def read_metadata(path: Path) -> PhotoMetadata:
     """Read a photograph's metadata. Missing or invalid GPS coordinates are left empty."""
     try:
@@ -116,4 +126,5 @@ def read_metadata(path: Path) -> PhotoMetadata:
         capture_datetime=_capture_datetime(exif_ifd),
         camera_make=_text(exif.get(ExifTags.Base.Make)),
         camera_model=_text(exif.get(ExifTags.Base.Model)),
+        heading=_heading(gps),
     )

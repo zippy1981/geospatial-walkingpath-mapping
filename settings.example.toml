@@ -16,6 +16,9 @@
 # It can also be a command, such as GIMP in a container that can reach the output folder:
 # gimp = ["podman", "run", "--rm", "-v", "/path/to/output:/path/to/output:z", "my-gimp-image", "gimp-console-3.2"]
 
+# The Overpass API server that "walkpath photos describe" gets OpenStreetMap streets from.
+# overpass_url = "https://overpass-api.de/api/interpreter"
+
 # Where the map links to the review app. Set it when the app is used from other computers,
 # for example "http://192.168.1.171:8501".
 # review_url = "http://localhost:8501"

@@ -41,6 +41,11 @@ def test_altitude_below_sea_level(tmp_path: Path) -> None:
     assert metadata.altitude == -9
 
 
+def test_compass_heading(tmp_path: Path) -> None:
+    assert read_metadata(make_photo(tmp_path / "a.jpg")).heading is None
+    assert read_metadata(make_photo(tmp_path / "b.jpg", heading=370.0)).heading == 10
+
+
 def test_missing_date(tmp_path: Path) -> None:
     assert read_metadata(make_photo(tmp_path / "a.jpg", taken=None)).capture_datetime is None
 

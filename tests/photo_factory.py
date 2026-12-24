@@ -21,6 +21,7 @@ def make_photo(
     altitude_ref: bytes = b"\x00",
     orientation: int = 1,
     taken: str | None = "2026:12:23 07:22:29",
+    heading: float | None = None,
 ) -> Path:
     """Write a JPEG with EXIF metadata; coordinates are north and west."""
     exif = Image.Exif()
@@ -41,6 +42,9 @@ def make_photo(
     if altitude is not None:
         gps[ExifTags.GPS.GPSAltitudeRef] = altitude_ref
         gps[ExifTags.GPS.GPSAltitude] = altitude
+    if heading is not None:
+        gps[ExifTags.GPS.GPSImgDirectionRef] = "M"
+        gps[ExifTags.GPS.GPSImgDirection] = heading
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", size, color).save(path, exif=exif)
     return path

@@ -25,7 +25,7 @@ from walkingpath_mapping.commands.bollards import (
 from walkingpath_mapping.commands.export import export_photo
 from walkingpath_mapping.commands.markers import find as find_wood
 from walkingpath_mapping.commands.markers import gets_bands, marker_layers, wooden_parts
-from walkingpath_mapping.commands.photos import map_photos
+from walkingpath_mapping.commands.photos import describe, map_photos
 from walkingpath_mapping.commands.signs import process, surface
 from walkingpath_mapping.composition import (
     LABEL,
@@ -500,7 +500,38 @@ def app_url() -> str | None:
     return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else None
 
 
+def label(photo: Photograph, description: str | None) -> str:
+    """How a photograph is named in the list: where it was taken, then its file."""
+    if description:
+        return f"{description} ({photo.filename}, {photo.processing_status})"
+    return f"{photo.filename} ({photo.processing_status})"
+
+
+def edit_description(database: Database, photo: Photograph) -> None:
+    """Where the photograph was taken, as shown in the list of photographs."""
+    key = f"description-{photo.id}"
+    current = database.descriptions().get(photo.id, "")
+    text = st.text_input("Where it was taken", current, key=key, placeholder="Not described yet")
+    if text != current:
+        database.save_description(photo.id, text, edited=True)
+        st.rerun()
+    if st.button(
+        "Describe from the map",
+        help="Describes every photograph from the OpenStreetMap streets and paths around it. "
+        "Descriptions typed here are kept.",
+    ):
+        try:
+            with st.spinner("Describing"):
+                describe()
+        except WalkingPathError as exc:
+            st.error(str(exc))
+            return
+        st.session_state.pop(key, None)
+        st.rerun()
+
+
 def sidebar(database: Database, photo: Photograph, files: PhotoFiles) -> None:
+    edit_description(database, photo)
     st.write(f"Status: **{photo.processing_status}**")
     approve, reject = st.columns(2)
     if approve.button("Approve", type="primary"):
@@ -525,6 +556,7 @@ def main() -> None:
     st.set_page_config("Footpath entrances", layout="wide")
     with project_database() as database:
         photographs = {photo.id: photo for photo in database.photographs()}
+        descriptions = database.descriptions()
         if not photographs:
             st.info("No photographs. Run 'walkpath photos index' first.")
             return
@@ -536,9 +568,7 @@ def main() -> None:
                 "Photograph",
                 ids,
                 index=start,
-                format_func=lambda i: (
-                    f"{photographs[i].filename} ({photographs[i].processing_status})"
-                ),
+                format_func=lambda i: label(photographs[i], descriptions.get(i)),
             )
         photo = photographs[chosen]
         files = photo_files(photo, work_dir())

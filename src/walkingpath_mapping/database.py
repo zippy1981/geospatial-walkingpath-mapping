@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS photographs (
     capture_datetime TEXT,
     camera_make TEXT,
     camera_model TEXT,
+    heading REAL,
     processing_status TEXT NOT NULL DEFAULT 'indexed'
 );
 CREATE TABLE IF NOT EXISTS processing_runs (
@@ -109,6 +110,12 @@ CREATE TABLE IF NOT EXISTS wooden_parts (
     edited INTEGER NOT NULL,
     PRIMARY KEY (photograph_id, number)
 );
+CREATE TABLE IF NOT EXISTS descriptions (
+    photograph_id INTEGER PRIMARY KEY REFERENCES photographs (id),
+    text TEXT NOT NULL,
+    edited INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS exports (
     id INTEGER PRIMARY KEY,
     photograph_id INTEGER NOT NULL REFERENCES photographs (id),
@@ -120,7 +127,10 @@ CREATE TABLE IF NOT EXISTS exports (
 
 _METADATA_COLUMNS = tuple(field.name for field in fields(PhotoMetadata))
 # Columns added after a table was first created: table, column and its definition.
-_ADDED_COLUMNS = [("bollard_placements", "collapsed", "INTEGER NOT NULL DEFAULT 0")]
+_ADDED_COLUMNS = [
+    ("bollard_placements", "collapsed", "INTEGER NOT NULL DEFAULT 0"),
+    ("photographs", "heading", "REAL"),
+]
 
 
 class Database:
@@ -249,6 +259,31 @@ class Database:
             self.connection.execute(
                 "INSERT OR REPLACE INTO surfaces VALUES (?, ?, ?, ?, ?)",
                 (photograph_id, label, score, edited, _now()),
+            )
+
+    def descriptions(self) -> dict[int, str]:
+        """Where each described photograph was taken, by photograph id."""
+        rows = self.connection.execute("SELECT photograph_id, text FROM descriptions")
+        return {row["photograph_id"]: row["text"] for row in rows}
+
+    def description_edited(self, photograph_id: int) -> bool:
+        """Whether the photograph's description was written by hand."""
+        row = self.connection.execute(
+            "SELECT edited FROM descriptions WHERE photograph_id = ?", (photograph_id,)
+        ).fetchone()
+        return bool(row and row["edited"])
+
+    def save_description(self, photograph_id: int, text: str, *, edited: bool = False) -> None:
+        """Record where the photograph was taken. An empty text removes the description."""
+        with self.connection:
+            if not text.strip():
+                self.connection.execute(
+                    "DELETE FROM descriptions WHERE photograph_id = ?", (photograph_id,)
+                )
+                return
+            self.connection.execute(
+                "INSERT OR REPLACE INTO descriptions VALUES (?, ?, ?, ?)",
+                (photograph_id, text.strip(), edited, _now()),
             )
 
     def wooden_parts(self, photograph_id: int) -> list[dict[str, Any]]:

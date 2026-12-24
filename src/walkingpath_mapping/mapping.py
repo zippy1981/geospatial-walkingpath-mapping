@@ -12,6 +12,7 @@ from folium.plugins import FeatureGroupSubGroup, MarkerCluster
 from PIL import Image, ImageOps
 
 from walkingpath_mapping.database import Photograph, Status
+from walkingpath_mapping.places import CREDIT as OSM_CREDIT
 
 STATUS_COLORS = {
     Status.INDEXED: "gray",
@@ -50,9 +51,16 @@ def _link(target: Path, directory: Path, text: str) -> str:
     return f'<a href="{url}" target="_blank">{escape(text)}</a>'
 
 
-def _popup(photo: Photograph, directory: Path, exports: dict[str, Path], review_url: str) -> str:
+def _popup(
+    photo: Photograph,
+    directory: Path,
+    exports: dict[str, Path],
+    review_url: str,
+    description: str | None = None,
+) -> str:
     source = Path(photo.source_path)
-    lines = [f"<b>{escape(photo.filename)}</b>"]
+    lines = [f"<b>{escape(description)}</b>"] if description else []
+    lines.append(f"<b>{escape(photo.filename)}</b>")
     if source.exists():
         lines.append(f'<img src="{_thumbnail(source)}" alt="">')
     lines += [
@@ -72,10 +80,12 @@ def build_map(
     *,
     exports: dict[int, dict[str, Path]] | None = None,
     review_url: str = "http://localhost:8501",
+    descriptions: dict[int, str] | None = None,
 ) -> int:
     """Write the map as one HTML file and return how many photographs are on it.
 
-    ``exports`` maps a photograph's id to link texts and files, such as its GIMP file.
+    ``exports`` maps a photograph's id to link texts and files, such as its GIMP file, and
+    ``descriptions`` to where it was taken.
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
     chart = folium.Map(tiles=None)
@@ -112,20 +122,29 @@ def build_map(
         name = f"{status.value.capitalize()} ({len(located)})"
         group = FeatureGroupSubGroup(cluster, name).add_to(chart)
         for photo, point in located:
-            popup = _popup(photo, destination.parent, (exports or {}).get(photo.id, {}), review_url)
+            described = (descriptions or {}).get(photo.id)
+            popup = _popup(
+                photo,
+                destination.parent,
+                (exports or {}).get(photo.id, {}),
+                review_url,
+                described,
+            )
             folium.Marker(
                 point,
                 popup=folium.Popup(popup, max_width=300),
-                tooltip=escape(photo.filename),
+                tooltip=escape(described or photo.filename),
                 icon=folium.Icon(color=color, icon="camera"),
             ).add_to(group)
             points.append(point)
     if points:
         chart.fit_bounds(points, max_zoom=18)
     folium.LayerControl(collapsed=False).add_to(chart)
+    # The descriptions are made from OpenStreetMap data, which must be credited.
+    credit = f"<br>Places described from {OSM_CREDIT} data." if descriptions else ""
     banner = (
         '<div style="position:fixed;bottom:24px;left:12px;z-index:1000;background:#fff;'
-        f'padding:6px 10px;border:1px solid #888;font:13px sans-serif">{DISCLAIMER}</div>'
+        f'padding:6px 10px;border:1px solid #888;font:13px sans-serif">{DISCLAIMER}{credit}</div>'
     )
     root = chart.get_root()
     root.html.add_child(folium.Element(banner))  # type: ignore[attr-defined]

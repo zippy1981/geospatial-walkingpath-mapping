@@ -365,3 +365,34 @@ def test_map_links_open_this_app() -> None:
         '<a href="http://walk.example:8501/?photo=7" target="_blank">Open in review app</a>'
     )
     assert relinked('<a href="photos/a.jpg">', "http://x") == '<a href="photos/a.jpg">'
+
+
+def test_descriptions_name_the_photographs(
+    photo: Photograph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_places import NEIGHBORHOOD, Response, serve
+
+    app = open_app()
+    assert app.sidebar.selectbox[0].format_func(photo.id) == "a.jpg (indexed)"
+    serve(monkeypatch, Response(200, {"elements": NEIGHBORHOOD}))
+    press(app, "Describe from the map")
+    described = app.sidebar.selectbox[0].format_func(photo.id)
+    assert described.startswith("Entrance to the dirt footpath to Park Road")
+    assert described.endswith("(a.jpg, indexed)")
+
+    app.sidebar.text_input[0].input("By the big oak").run()
+    assert not app.exception
+    with project_database() as database:
+        assert database.descriptions()[photo.id] == "By the big oak"
+        assert database.description_edited(photo.id)
+    assert app.sidebar.selectbox[0].format_func(photo.id) == "By the big oak (a.jpg, indexed)"
+
+
+def test_describing_fails_gracefully(photo: Photograph, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_places import Response, serve
+
+    monkeypatch.setattr("walkingpath_mapping.places.RETRY_WAITS", ())
+    serve(monkeypatch, Response(400))
+    app = open_app()
+    press(app, "Describe from the map")
+    assert "OpenStreetMap" in app.error[0].value
