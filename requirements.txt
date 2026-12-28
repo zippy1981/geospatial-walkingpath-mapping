@@ -100,7 +100,7 @@ pluggy==1.7.0
     #   pytest-cov
 protobuf==7.37.1
     # via streamlit
-pyarrow==26.0.1
+pyarrow==27.0.0
     # via streamlit
 pydeck==0.9.4
     # via streamlit
