@@ -27,7 +27,7 @@ colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
 coverage==7.18.0
     # via pytest-cov
-cyclopts==5.9.0
+cyclopts==5.10.0
     # via geospatial-walkingpath-mapping (pyproject.toml)
 docstring-parser==0.18.0
     # via cyclopts
@@ -134,7 +134,7 @@ rich==15.0.0
     #   rich-rst
 rich-rst==2.2.0
     # via cyclopts
-rpds-py==2026.9.1
+rpds-py==2026.12.2
     # via
     #   jsonschema
     #   referencing
